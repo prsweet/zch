@@ -61,6 +61,7 @@ use crate::{
 use unicode_width::UnicodeWidthStr;
 
 mod cases;
+mod changelog;
 mod dialog;
 mod input;
 mod problem;
@@ -121,6 +122,10 @@ pub struct Helper {
     last_click: Option<(Instant, ClickTarget)>,
     show_help: bool,
     show_log: bool,
+    show_changelog: bool,
+    changelog_scroll: usize,
+    /// The last drawn changelog's furthest scroll and page size.
+    changelog_limits: (usize, usize),
     adding_case: bool,
     session: Option<InteractiveSession>,
     next_session_id: u64,
@@ -172,6 +177,9 @@ impl Helper {
             last_click: None,
             show_help: false,
             show_log: false,
+            show_changelog: false,
+            changelog_scroll: 0,
+            changelog_limits: (0, 1),
             adding_case: false,
             listener: Listener::Up(crate::core::receiver::listen_port()),
             motion: view::Motion::new(),

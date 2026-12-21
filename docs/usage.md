@@ -13,6 +13,7 @@ The bottom line of the screen always shows the keys for the mode you are in, and
 | `e` | edit cases |
 | `x` | delete a case |
 | `s` | submit to Codeforces |
+| `n` | what's new: the changelog, also shown once after an upgrade |
 | `d` | directory console: `cd <path>`, `ls`, `pwd`, `mkdir <path>`, `rm [-r] [-f] <path>` |
 | `c` | config: language, compile flags, theme |
 | `m` | messages: everything the console said this session |

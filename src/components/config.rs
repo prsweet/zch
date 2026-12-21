@@ -8,7 +8,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Paragraph, ScrollbarOrientation, ScrollbarState},
 };
-use ratatui_textarea::TextArea;
+use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::{
     components::{
@@ -47,13 +47,16 @@ pub struct ConfigMenu {
     flags_scroll_drag: Option<ScrollbarDrag>,
     delete_stage: DeleteStage,
     pub theme: ThemeName,
+    /// The editor command, one line.
+    editor: TextArea<'static>,
     /// The config the menu was opened with.
     base: UserConfig,
 }
 
-/// Fields in Tab order: language, compile flags, theme.
-const FIELDS: usize = 3;
+/// Fields in Tab order: language, compile flags, theme, editor.
+const FIELDS: usize = 4;
 const THEME_FIELD: usize = 2;
+const EDITOR_FIELD: usize = 3;
 
 impl ConfigMenu {
     pub fn new(config: &UserConfig) -> Self {
@@ -62,6 +65,8 @@ impl ConfigMenu {
             .entry(config.language)
             .or_insert_with(|| config.extra_flags.clone())
             .clone();
+        let mut editor = TextArea::new(vec![config.editor.clone()]);
+        editor.move_cursor(CursorMove::End);
         Self {
             language: config.language,
             flag_cursor: flags.len().saturating_sub(1),
@@ -77,7 +82,16 @@ impl ConfigMenu {
             flags_scroll_drag: None,
             delete_stage: DeleteStage::Off,
             theme: config.theme,
+            editor,
             base: config.clone(),
+        }
+    }
+
+    /// What is typed in the editor field, or the default when it is blank.
+    fn editor_text(&self) -> String {
+        match self.editor.lines().join("").trim() {
+            "" => crate::core::DEFAULT_EDITOR.to_string(),
+            command => command.to_string(),
         }
     }
 
@@ -89,6 +103,7 @@ impl ConfigMenu {
             extra_flags: self.flags.clone(),
             flags_by_language,
             theme: self.theme,
+            editor: self.editor_text(),
             // Settings the menu does not edit are kept as they were.
             ..self.base.clone()
         }
@@ -200,6 +215,9 @@ impl ConfigMenu {
             DeleteStage::Off if self.active_field == THEME_FIELD => {
                 &[("←→", "theme"), ("Tab", "field"), ("Esc", "close")]
             }
+            DeleteStage::Off if self.active_field == EDITOR_FIELD => {
+                &[("type", "command"), ("Tab", "field"), ("Esc", "close")]
+            }
             DeleteStage::Off => &[
                 ("Enter", "add"),
                 ("x", "delete"),
@@ -222,17 +240,20 @@ impl ConfigMenu {
     ///
     ///    theme           ‹ prsweet ›  ●●●●●
     ///
+    ///    editor          zed
+    ///    opens problems with zed -a <file>
+    ///
     ///    submits as Codeforces language 89
     /// ```
     pub fn draw(&mut self, frame: &mut Frame, area: Rect, opened: f32) {
-        let height = (4 + 9 + FLAG_ROWS as u16).min(area.height.saturating_sub(2));
+        let height = (4 + 12 + FLAG_ROWS as u16).min(area.height.saturating_sub(2));
         let width = (area.width * 7 / 10).clamp(46, 72);
         let body = ui::sheet(frame, area, "Config", width, height, opened);
         if body.height < 3 || body.width < 24 {
             return;
         }
 
-        let list_height = body.height.saturating_sub(9) as usize;
+        let list_height = body.height.saturating_sub(12) as usize;
         if list_height > 0 {
             self.flag_scroll = self
                 .flag_scroll
@@ -521,6 +542,56 @@ impl ConfigMenu {
         }
         y += 2;
 
+        // The editor command: what opens a new problem's file.
+        if y < body.bottom() {
+            let editor_active = self.active_field == EDITOR_FIELD;
+            if editor_active {
+                rail(frame, y, 2, theme::accent());
+            }
+            frame.render_widget(
+                Paragraph::new(Span::styled(
+                    format!("{:<16}", "editor"),
+                    label(editor_active, theme::accent()),
+                )),
+                inner(y),
+            );
+            self.editor.set_style(Style::new().fg(theme::text()));
+            self.editor.set_block(Block::default());
+            self.editor.set_cursor_line_style(Style::new());
+            self.editor
+                .set_placeholder_text(crate::core::DEFAULT_EDITOR);
+            self.editor
+                .set_placeholder_style(Style::new().fg(theme::faint()));
+            self.editor.set_cursor_style(if editor_active {
+                Style::new().add_modifier(Modifier::REVERSED)
+            } else {
+                Style::new()
+            });
+            frame.render_widget(
+                &self.editor,
+                Rect {
+                    x: body.x + 18,
+                    width: body.width.saturating_sub(18),
+                    ..inner(y)
+                },
+            );
+            if y + 1 < body.bottom() {
+                let (program, args) = self.preview().editor_command();
+                let opens = format!("opens problems with {program} {} <file>", args.join(" "));
+                frame.render_widget(
+                    Paragraph::new(Span::styled(
+                        ui::truncate(
+                            opens.replace("  ", " ").as_str(),
+                            body.width.saturating_sub(2) as usize,
+                        ),
+                        Style::new().fg(theme::faint()),
+                    )),
+                    inner(y + 1),
+                );
+            }
+        }
+        y += 3;
+
         if y < body.bottom() {
             let hint = Line::from(vec![
                 Span::styled(
@@ -536,6 +607,14 @@ impl ConfigMenu {
                 ),
             ]);
             frame.render_widget(Paragraph::new(hint), inner(y));
+        }
+    }
+
+    /// The config as it would be saved now, for previews.
+    fn preview(&self) -> UserConfig {
+        UserConfig {
+            editor: self.editor_text(),
+            ..self.base.clone()
         }
     }
 
@@ -673,7 +752,11 @@ impl ConfigMenu {
                 self.theme = self.theme.next();
                 theme::set(self.theme);
             }
-            KeyCode::Char('x') if self.draft.is_empty() && !self.flags.is_empty() => {
+            KeyCode::Char('x')
+                if self.draft.is_empty()
+                    && !self.flags.is_empty()
+                    && self.active_field != EDITOR_FIELD =>
+            {
                 self.flag_cursor = self.flag_cursor.min(self.flags.len() - 1);
                 self.manual_scroll = false;
                 self.ensure_flag_visible_with(self.flag_viewport());
@@ -689,10 +772,14 @@ impl ConfigMenu {
                 }
                 return true;
             }
+            // The editor is one line: Enter has nothing to add.
+            KeyCode::Enter if self.active_field == EDITOR_FIELD => {}
             _ => {
                 if self.active_field == 1 {
                     self.draft.input(key);
                     self.error = None;
+                } else if self.active_field == EDITOR_FIELD {
+                    self.editor.input(key);
                 }
             }
         }
@@ -826,7 +913,7 @@ mod tests {
         assert_eq!(menu.active_field, 0);
         menu.handle_key(Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::SHIFT)));
         assert_eq!(
-            menu.active_field, THEME_FIELD,
+            menu.active_field, EDITOR_FIELD,
             "a terminal that reports Shift+Tab as Tab must still go back"
         );
     }
@@ -852,7 +939,50 @@ mod tests {
         assert_eq!(menu.theme, ThemeName::Prsweet);
         theme::set(ThemeName::Prsweet);
         menu.handle_key(key(KeyCode::Tab));
+        assert_eq!(menu.active_field, EDITOR_FIELD);
+        menu.handle_key(key(KeyCode::Tab));
         assert_eq!(menu.active_field, 0, "tab wraps to language");
+    }
+
+    #[test]
+    fn the_editor_field_takes_a_command_and_is_saved() {
+        let mut menu = menu_with(&["-O2"]);
+        let opened = screen(&mut menu, 80, 30);
+        assert!(opened.contains("editor"), "{opened}");
+        assert!(
+            opened.contains("opens problems with zed -a <file>"),
+            "{opened}"
+        );
+
+        menu.handle_key(key(KeyCode::BackTab));
+        assert_eq!(menu.active_field, EDITOR_FIELD);
+        // Keys that mean something elsewhere are plain letters here.
+        for _ in 0..3 {
+            menu.handle_key(key(KeyCode::Backspace));
+        }
+        menu.handle_key(key(KeyCode::Enter));
+        type_text(&mut menu, "suzuri");
+        assert_eq!(menu.editor_text(), "suzuri");
+        assert_eq!(
+            menu.flags,
+            vec!["-O2"],
+            "x and Enter did not touch the flags"
+        );
+        assert_eq!(menu.to_config().editor, "suzuri");
+        let typed = screen(&mut menu, 80, 30);
+        assert!(
+            typed.contains("opens problems with suzuri -a <file>"),
+            "{typed}"
+        );
+
+        type_text(&mut menu, "x");
+        assert_eq!(menu.editor_text(), "suzurix", "x types an x");
+        assert_eq!(menu.delete_stage, DeleteStage::Off);
+
+        for _ in 0..20 {
+            menu.handle_key(key(KeyCode::Backspace));
+        }
+        assert_eq!(menu.to_config().editor, "zed", "blank is the default");
     }
 
     #[test]

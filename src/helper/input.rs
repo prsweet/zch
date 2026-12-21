@@ -41,6 +41,10 @@ impl Helper {
             self.handle_pane_dialog_event(event);
             return None;
         }
+        if self.show_changelog {
+            self.handle_changelog_event(&event);
+            return None;
+        }
         if self.show_log {
             if let Event::Key(key) = &event
                 && matches!(key.code, KeyCode::Char('m' | 'q') | KeyCode::Esc)
@@ -117,6 +121,7 @@ impl Helper {
                         self.input_mode = InputMode::Config;
                     }
                     KeyCode::Char('m') => self.show_log = true,
+                    KeyCode::Char('n') => self.open_changelog(),
                     _ => {}
                 },
                 InputMode::ConfirmQuit => match key.code {

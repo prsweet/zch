@@ -403,6 +403,9 @@ impl Helper {
         if self.pane_dialog.is_some() {
             return ("VIEW".to_string(), p.accent);
         }
+        if self.show_changelog {
+            return ("WHAT'S NEW".to_string(), p.accent);
+        }
         if self.show_log {
             return ("MESSAGES".to_string(), p.accent);
         }
@@ -458,6 +461,9 @@ impl Helper {
                 ("Esc", "close"),
             ];
         }
+        if self.show_changelog {
+            return vec![("↑↓", "scroll"), ("PgUp/PgDn", "page"), ("Esc", "close")];
+        }
         if self.show_log {
             return vec![("Esc", "close")];
         }
@@ -467,6 +473,7 @@ impl Helper {
                 ("d", "directory"),
                 ("c", "config"),
                 ("m", "messages"),
+                ("n", "what's new"),
                 ("q", "quit"),
             ],
             InputMode::Normal
@@ -487,6 +494,7 @@ impl Helper {
                 ("d", "directory"),
                 ("c", "config"),
                 ("m", "messages"),
+                ("n", "what's new"),
                 ("q", "quit"),
             ],
             InputMode::Editing if self.adding_case => {

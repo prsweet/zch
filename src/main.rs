@@ -137,6 +137,7 @@ fn run_tui() -> color_eyre::Result<()> {
 
     let mut terminal = ratatui::init();
     let mut helper = Helper::new(initial_dir, &fs_ops);
+    helper.show_whats_new_after_upgrade();
 
     let _ = execute!(stdout(), EnableMouseCapture);
     let result = run_app(&mut terminal, &mut helper);

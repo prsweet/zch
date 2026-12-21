@@ -1,6 +1,6 @@
 [package]
 name = "zch"
-version = "3.1.1"
+version = "3.2.0"
 edition = "2024"
 repository = "https://github.com/prsweet/zch"
 description = "Competitive programming TUI for Zed: Codeforces tests and submission"

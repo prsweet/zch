@@ -8,6 +8,7 @@ use super::*;
 pub(in crate::helper) enum Sheet {
     Help,
     Log,
+    Changelog,
     Config,
     Submit,
     Delete,

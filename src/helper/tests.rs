@@ -2295,3 +2295,71 @@ fn rm_of_a_folder_asks_on_a_sheet() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn n_opens_the_changelog_and_it_scrolls() {
+    let root = temp_root("changelog");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+
+    let mut helper = Helper::new(work, &fs_ops);
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    assert!(!helper.show_changelog, "a normal start does not open it");
+
+    helper.handle_event(key(KeyCode::Char('n')));
+    assert!(helper.show_changelog);
+    terminal.draw(|frame| helper.draw(frame)).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    terminal.draw(|frame| helper.draw(frame)).unwrap();
+    dump_screen(&terminal);
+    let shown = screen_text(&terminal);
+    assert!(shown.contains("What's new"), "{shown}");
+    assert!(shown.contains(env!("CARGO_PKG_VERSION")), "{shown}");
+    assert!(shown.contains("WHAT'S NEW"), "the mode badge says so");
+
+    let (max, page) = helper.changelog_limits;
+    assert!(max > 0, "the full changelog is longer than the sheet");
+    helper.handle_event(key(KeyCode::Down));
+    assert_eq!(helper.changelog_scroll, 1);
+    helper.handle_event(key(KeyCode::PageDown));
+    assert_eq!(helper.changelog_scroll, 1 + page);
+    helper.handle_event(key(KeyCode::End));
+    assert_eq!(helper.changelog_scroll, max);
+    helper.handle_event(key(KeyCode::Down));
+    assert_eq!(helper.changelog_scroll, max, "it stops at the end");
+    helper.handle_event(key(KeyCode::Home));
+    assert_eq!(helper.changelog_scroll, 0);
+
+    helper.handle_event(key(KeyCode::Esc));
+    assert!(!helper.show_changelog);
+    helper.handle_event(key(KeyCode::Char('n')));
+    assert_eq!(
+        helper.changelog_scroll, 0,
+        "it reopens at the newest release"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_changelog_opens_once_after_an_upgrade_but_not_on_a_fresh_install() {
+    let root = temp_root("upgrade");
+    let fs_ops = FsOps::with_root(root.clone());
+    assert!(
+        !fs_ops.upgraded_to("3.2.0"),
+        "no config yet: a fresh install"
+    );
+    assert!(!fs_ops.upgraded_to("3.2.0"), "and it stays quiet");
+    assert!(fs_ops.upgraded_to("3.3.0"), "a newer version after that");
+    assert!(!fs_ops.upgraded_to("3.3.0"), "only the first run shows it");
+
+    let existing = temp_root("upgrade_existing");
+    let fs_ops = FsOps::with_root(existing.clone());
+    std::fs::write(existing.join("config.json"), "{}").unwrap();
+    assert!(fs_ops.upgraded_to("3.2.0"), "a user with a config sees it");
+    assert!(!fs_ops.upgraded_to("3.2.0"));
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&existing);
+}

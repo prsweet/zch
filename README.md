@@ -122,6 +122,7 @@ And these keys to `~/.config/zed/keymap.json`:
 | `d` | directory console (`cd`, `ls`, `pwd`, `mkdir`, `rm`) |
 | `c` | config: language, compile flags, theme |
 | `m` | message history |
+| `n` | what's new: the changelog |
 | `Esc` | cancel a running test |
 | `Ctrl-H` | keys for the current mode |
 | `q` | quit |

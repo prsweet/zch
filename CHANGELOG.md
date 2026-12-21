@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.0
+
+- A "what's new" sheet: press `n` to read the changelog, scrolling with the arrow keys, `PgUp`/`PgDn` or the wheel. It also opens once the first time you run a new version, and never on a fresh install.
+- The config sheet (`c`) has an `editor` field for the command that opens new problems, with a line showing the arguments zch adds.
+
 ## 3.1.1
 
 - New problems open with the `zed` command on your `PATH`, and a failure now says so in the console instead of passing silently.

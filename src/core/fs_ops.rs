@@ -296,6 +296,20 @@ impl FsOps {
         }
     }
 
+    /// Whether this is the first run of `version` for someone who already
+    /// used zch, remembering it for next time. A fresh install, with no config
+    /// yet, is not an upgrade.
+    pub fn upgraded_to(&self, version: &str) -> bool {
+        let marker = self.root_dir.join("last_version");
+        let seen = fs::read_to_string(&marker).ok();
+        if seen.as_deref().map(str::trim) == Some(version) {
+            return false;
+        }
+        let existing_user = seen.is_some() || self.config_path().exists();
+        let _ = write_atomic(&marker, version.as_bytes());
+        existing_user
+    }
+
     fn config_path(&self) -> PathBuf {
         self.root_dir.join("config.json")
     }

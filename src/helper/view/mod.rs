@@ -177,6 +177,8 @@ impl Helper {
             Some(Sheet::Help)
         } else if self.pane_dialog.is_some() {
             Some(Sheet::Pane)
+        } else if self.show_changelog {
+            Some(Sheet::Changelog)
         } else if self.show_log {
             Some(Sheet::Log)
         } else {
@@ -234,6 +236,7 @@ impl Helper {
         let sheet_text = match sheet {
             Some(Sheet::Pane) => self.draw_pane_dialog(frame, area, opened),
             Some(Sheet::Help) => self.draw_help(frame, area, opened),
+            Some(Sheet::Changelog) => self.draw_changelog(frame, area, opened),
             Some(Sheet::Log) => self.draw_log(frame, area, opened, now),
             Some(Sheet::Config) => {
                 self.config_menu.draw(frame, area, opened);
