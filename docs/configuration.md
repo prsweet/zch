@@ -29,6 +29,7 @@ Everything is saved to `~/.zch/config.json`. Fields you can also edit by hand:
 | `flags_by_language` | compile flags for each language |
 | `theme` | `prsweet`, `catppuccin`, `obsidian` or `daylight` |
 | `checker` | how output is compared; see below |
+| `editor` | the command that opens a new problem's file: a program on your `PATH`, or a path to one (default `zed`). zch chooses the arguments itself |
 | `time_limit_multiplier` | scales every time limit, for a machine slower than the judge (default `1`) |
 | `cf_language_ids` | Codeforces language id overrides, such as `{ "Python": "31" }` |
 

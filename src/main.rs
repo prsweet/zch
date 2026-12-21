@@ -19,6 +19,7 @@ use crate::{
     core::{
         HelperCommand,
         PassingCommand::{self, ToHelper, ToRunner, ToSubmitter},
+        UserConfig,
         fs_ops::FsOps,
         receiver::spawn_server,
         runner::{kill_live_session, spawn_runner},
@@ -181,7 +182,14 @@ fn run_app(terminal: &mut DefaultTerminal, helper: &mut Helper) -> color_eyre::R
                 ToHelper(command) => match command {
                     HelperCommand::New(problem) => {
                         if let Some(path) = helper.new_problem(problem) {
-                            open_in_zed(&path);
+                            // Read now, so a change in the config sheet applies
+                            // to the very next problem.
+                            let (config, _) = helper.fs_ops.load_config();
+                            if let Err(program) = open_in_editor(&config, &path) {
+                                helper.status.error(format!(
+                                    "cannot run `{program}` — install the editor's command line tool, or set \"editor\" in the config"
+                                ));
+                            }
                         }
                     }
                     HelperCommand::Command {
@@ -256,18 +264,63 @@ fn run_app(terminal: &mut DefaultTerminal, helper: &mut Helper) -> color_eyre::R
     }
 }
 
-fn open_in_zed(path: &Path) {
-    for bin in ["zed", "/usr/local/bin/zed", "/opt/homebrew/bin/zed"] {
-        if Command::new(bin)
-            .arg("-a")
-            .arg(path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .is_ok()
-        {
-            return;
+/// Opens `path` with the configured editor command; on failure, returns the
+/// program that could not be run.
+fn open_in_editor(config: &UserConfig, path: &Path) -> Result<(), String> {
+    let (program, args) = config.editor_command();
+    Command::new(&program)
+        .args(args)
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(drop)
+        .map_err(|_| program)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
+
+    fn config_with(editor: &str) -> UserConfig {
+        serde_json::from_value(serde_json::json!({ "editor": editor })).unwrap()
+    }
+
+    #[test]
+    fn zed_is_run_with_add_to_window_then_the_file() {
+        let dir = std::env::temp_dir().join(format!("zch_editor_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let record = dir.join("record");
+        let script = dir.join("zed");
+        fs::write(
+            &script,
+            format!("#!/bin/sh\necho \"$@\" > '{}'\n", record.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let config = config_with(&script.display().to_string());
+        open_in_editor(&config, Path::new("/tmp/A.cpp")).unwrap();
+        for _ in 0..100 {
+            if record.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
+        assert_eq!(fs::read_to_string(&record).unwrap().trim(), "-a /tmp/A.cpp");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_editor_names_the_program_that_failed() {
+        let config = config_with("no-such-editor-zch");
+        assert_eq!(
+            open_in_editor(&config, Path::new("/tmp/A.cpp")),
+            Err("no-such-editor-zch".to_string())
+        );
     }
 }

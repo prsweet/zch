@@ -217,6 +217,20 @@ pub struct UserConfig {
     /// The colour theme: `prsweet`, `catppuccin`, `obsidian` or `daylight`.
     #[serde(default)]
     pub theme: crate::components::theme::ThemeName,
+    /// The editor's command: a program on `PATH`, or a path to one. zch
+    /// decides the arguments, so a setting can't clash with them.
+    #[serde(default = "default_editor", skip_serializing_if = "is_default_editor")]
+    pub editor: String,
+}
+
+pub const DEFAULT_EDITOR: &str = "zed";
+
+fn default_editor() -> String {
+    DEFAULT_EDITOR.to_string()
+}
+
+fn is_default_editor(value: &String) -> bool {
+    value == DEFAULT_EDITOR
 }
 
 impl Default for UserConfig {
@@ -229,6 +243,7 @@ impl Default for UserConfig {
             time_limit_multiplier: default_time_limit_multiplier(),
             cf_language_ids: HashMap::new(),
             theme: Default::default(),
+            editor: default_editor(),
         }
     }
 }
@@ -242,6 +257,26 @@ fn is_default_multiplier(value: &f64) -> bool {
 }
 
 impl UserConfig {
+    /// The editor program and the arguments zch opens a file with. A blank
+    /// setting falls back to the default, so clearing it can never leave
+    /// problems unopenable.
+    pub fn editor_command(&self) -> (String, Vec<String>) {
+        let program = match self.editor.trim() {
+            "" => DEFAULT_EDITOR,
+            program => program,
+        };
+        let name = Path::new(program)
+            .file_name()
+            .map_or(program, |name| name.to_str().unwrap_or(program));
+        // Zed's command line, and the forks built on it, can add the file to
+        // the window that is already open; any other editor gets just the file.
+        let args = match name {
+            "zed" | "suzuri" => vec!["-a".to_string()],
+            _ => Vec::new(),
+        };
+        (program.to_string(), args)
+    }
+
     pub fn normalize(&mut self) {
         if self.flags_by_language.is_empty() {
             self.flags_by_language
@@ -597,6 +632,40 @@ mod tests {
             flags: Vec::new(),
         };
         assert_eq!(config.cf_id(&java), "36");
+    }
+
+    #[test]
+    fn the_editor_defaults_to_zed_and_can_be_changed() {
+        let config: UserConfig = serde_json::from_str(r#"{"language":"Cpp"}"#).unwrap();
+        assert_eq!(config.editor_command(), ("zed".into(), vec!["-a".into()]));
+        let saved = serde_json::to_string(&config).unwrap();
+        assert!(!saved.contains("editor"), "the default is not written out");
+
+        let config: UserConfig = serde_json::from_str(r#"{"editor":"suzuri"}"#).unwrap();
+        assert_eq!(
+            config.editor_command(),
+            ("suzuri".into(), vec!["-a".into()])
+        );
+        assert!(serde_json::to_string(&config).unwrap().contains("suzuri"));
+
+        let config: UserConfig =
+            serde_json::from_str(r#"{"editor":"/Applications/My Editor/bin/zed"}"#).unwrap();
+        let (program, args) = config.editor_command();
+        assert_eq!(
+            program, "/Applications/My Editor/bin/zed",
+            "spaces are fine"
+        );
+        assert_eq!(args, ["-a"]);
+
+        let other: UserConfig = serde_json::from_str(r#"{"editor":"code"}"#).unwrap();
+        assert_eq!(other.editor_command(), ("code".into(), Vec::new()));
+
+        let blank: UserConfig = serde_json::from_str(r#"{"editor":"  "}"#).unwrap();
+        assert_eq!(
+            blank.editor_command().0,
+            "zed",
+            "a blank editor is the default"
+        );
     }
 
     #[test]

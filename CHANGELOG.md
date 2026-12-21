@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.1
+
+- New problems open with the `zed` command on your `PATH`, and a failure now says so in the console instead of passing silently.
+- An `editor` setting in the config names the command that opens new problems (default `zed`). zch picks the arguments, so the setting is the program only.
+
 ## 3.1.0
 
 - `mkdir <path>` in the directory console (`d`), with parents created as needed and `Tab` completion.
