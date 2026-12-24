@@ -125,6 +125,9 @@ pub enum ImportKind {
 pub struct Import {
     pub problem: ActiveProblem,
     pub kind: ImportKind,
+    /// Another problem in the folder has this one's name, so the file got a
+    /// longer one.
+    pub name_was_taken: bool,
     /// Why the cases could not be saved; the problem still opens.
     pub save_error: Option<AppError>,
 }
@@ -322,6 +325,7 @@ impl FsOps {
         received.code_file = PathBuf::new();
 
         let claim = self.claim_name(&received.name, &received.url, folder);
+        let name_was_taken = !claim.known && claim.stem != Self::sanitize_name(&received.name);
         received.name = claim.stem;
         let location = Location::new(folder, &received.name);
         let language = self.load_config().0.language;
@@ -367,6 +371,7 @@ impl FsOps {
         Ok(Import {
             problem,
             kind,
+            name_was_taken,
             save_error,
         })
     }
@@ -411,6 +416,7 @@ impl FsOps {
         Import {
             problem,
             kind,
+            name_was_taken: false,
             save_error,
         }
     }
@@ -430,9 +436,13 @@ impl FsOps {
             return Claim { stem, known: false };
         }
 
-        // The plain name, then the URL's own suffix, then numbered ones for
-        // files that were copied by hand.
-        let suffixed = format!("{base}__{}", short_hash(url));
+        // The plain name, then one with the contest number (a hash of the URL
+        // on other sites), then numbered ones for files copied by hand.
+        let hashed = format!("{base}__{}", short_hash(url));
+        let suffixed = codeforces_problem(&url.trim().to_lowercase()).map_or_else(
+            || hashed.clone(),
+            |(contest, _)| format!("{base}__{contest}"),
+        );
         let names = || {
             [base.clone(), suffixed.clone()]
                 .into_iter()
@@ -441,6 +451,8 @@ impl FsOps {
         let is_ours = |stem: &str| matches!(self.owner(&Location::new(folder, stem)), Owner::Url(owner) if same_url(&owner, url));
         let known = names()
             .take(3)
+            // Older versions used the hash for every site.
+            .chain([hashed.clone()])
             .find(|stem| is_ours(stem))
             // The user may have renamed the file; its header still tells.
             .or_else(|| {
@@ -545,8 +557,41 @@ fn same_text(a: &str, b: &str) -> bool {
             .eq(b.trim_end().lines().map(str::trim_end))
 }
 
+/// Whether two URLs lead to the same problem, however they are written.
 pub fn same_url(a: &str, b: &str) -> bool {
-    a.trim() == b.trim()
+    problem_key(a) == problem_key(b)
+}
+
+/// What tells a problem apart from every other. A Codeforces problem is its
+/// contest and letter, whether it was opened from the contest, a group or
+/// the problemset. Elsewhere it is the URL, without the parts that vary.
+pub fn problem_key(url: &str) -> String {
+    let url = url.trim().to_lowercase();
+    if let Some((contest, letter)) = codeforces_problem(&url) {
+        return format!("codeforces {contest} {letter}");
+    }
+    let url = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+    url.strip_prefix("www.")
+        .unwrap_or(url)
+        .trim_end_matches('/')
+        .to_string()
+}
+
+/// The contest and problem letter in a lowercase Codeforces URL.
+fn codeforces_problem(url: &str) -> Option<(&str, &str)> {
+    let (_, rest) = url.split_once("://")?;
+    let mut parts = rest.split(['?', '#']).next()?.split('/');
+    let host = parts.next()?;
+    if host != "codeforces.com" && !host.ends_with(".codeforces.com") {
+        return None;
+    }
+    let parts: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
+    let found = parts.windows(4).find_map(|part| match part {
+        ["contest" | "gym", contest, "problem", letter] => Some((*contest, *letter)),
+        ["problemset", "problem", contest, letter] => Some((*contest, *letter)),
+        _ => None,
+    });
+    found.filter(|(contest, _)| contest.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The URL header of a source file, reading no further than it has to.
@@ -744,6 +789,62 @@ mod tests {
     }
 
     #[test]
+    fn the_same_problem_is_recognised_however_its_url_is_written() {
+        let same = [
+            "https://codeforces.com/group/8gHl/contest/743439/problem/H",
+            "https://codeforces.com/group/8gHl/contest/743439/problem/h",
+            "https://codeforces.com/contest/743439/problem/H?locale=en",
+            "http://m1.codeforces.com/contest/743439/problem/H/",
+            "https://codeforces.com/problemset/problem/743439/H",
+            "https://www.codeforces.com/gym/743439/problem/H#top",
+        ];
+        for url in same {
+            assert!(same_url(same[0], url), "{url}");
+        }
+        for url in [
+            "https://codeforces.com/contest/743439/problem/H1",
+            "https://codeforces.com/contest/743438/problem/H",
+            "https://evilcodeforces.com/contest/743439/problem/H",
+            "",
+        ] {
+            assert!(!same_url(same[0], url), "{url}");
+        }
+        assert!(same_url(
+            "https://cses.fi/problemset/task/1068",
+            "http://www.cses.fi/problemset/task/1068/ "
+        ));
+        assert!(!same_url(
+            "https://x.org/show?id=1",
+            "https://x.org/show?id=2"
+        ));
+    }
+
+    /// The file needs no URL header: the saved URL is enough.
+    #[test]
+    fn importing_again_through_another_link_opens_the_same_file() {
+        let (ops, root) = setup("other_link");
+        let folder = root.join("one");
+        let lower = "https://codeforces.com/group/g/contest/1/problem/a";
+        let first = import(&ops, received("A. Sum", lower, &["1"]), &folder).problem;
+        fs::write(&first.code_file, "int main() {}\n").unwrap();
+        edit(&ops, &first, &["1", "mine"]);
+
+        let again = import(&ops, received("A. Sum", URL_A, &["1"]), &folder);
+        assert_eq!(again.problem.code_file, first.code_file);
+        assert_eq!(inputs(&again.problem), ["1", "mine"]);
+        assert!(!again.name_was_taken);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+
+        // Another contest is another problem, and says so.
+        let other = import(&ops, received("A. Sum", URL_B, &["2"]), &folder);
+        assert!(other.name_was_taken);
+        let other = import(&ops, received("A. Sum", URL_B, &["2"]), &folder);
+        assert_eq!(other.problem.name, "A__Sum__2");
+        assert!(!other.name_was_taken, "its own file this time");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_symlinked_folder_finds_the_same_entry() {
         let (ops, root) = setup("symlink");
         let problem = import(&ops, received("A", URL_A, &["1"]), &root.join("one")).problem;
@@ -854,7 +955,7 @@ mod tests {
         let one = root.join("one");
         import(&ops, received("A. Sum", URL_A, &["1"]), &one);
         let second = import(&ops, received("A. Sum", URL_B, &["2"]), &one).problem;
-        assert_eq!(second.name, format!("A__Sum__{}", short_hash(URL_B)));
+        assert_eq!(second.name, "A__Sum__2", "named after its contest");
         let again = import(&ops, received("A. Sum", URL_B, &["2"]), &one).problem;
         assert_eq!(again.code_file, second.code_file);
         assert_eq!(fs::read_dir(&one).unwrap().count(), 2);
@@ -890,7 +991,7 @@ mod tests {
         fs::write(one.join("A.cpp"), "int main() {}\n").unwrap();
         write_old_format(&ops, "A", "", &["theirs"]);
         let problem = import(&ops, received("A", URL_A, &["1"]), &one).problem;
-        assert_eq!(problem.name, format!("A__{}", short_hash(URL_A)));
+        assert_eq!(problem.name, "A__1");
         assert_eq!(
             fs::read_to_string(one.join("A.cpp")).unwrap(),
             "int main() {}\n"

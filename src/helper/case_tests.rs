@@ -58,7 +58,10 @@ fn custom_cases_survive_a_reimport() {
     assert_eq!(helper.new_problem(sample_problem()).unwrap(), file);
 
     assert_eq!(helper.tc_list.testcases.len(), 3);
-    assert_eq!(console_text(&helper), "already here · 3 cases");
+    assert_eq!(
+        console_text(&helper),
+        "already here · opened E_Prime_Destruction.cpp · 3 cases"
+    );
     let after = (
         std::fs::read(&json).unwrap(),
         std::fs::metadata(&json).unwrap().modified().unwrap(),

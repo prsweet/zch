@@ -91,7 +91,7 @@ Only one run is active at a time. Editing, deleting or receiving a new problem c
 
 As you type, the command word takes the theme's colour when the console knows it and its red when it doesn't, like the fish shell. `Tab` completes and cycles through matches, and `↑` / `↓` recall earlier commands. Output such as an `ls` listing shows below the command line, one blank row down. New problems are saved in the current directory.
 
-Problems in one folder whose names clean up to the same filename (`A. Sum` exists in every contest) get a short suffix from their URL. In different folders both keep the plain name.
+Problems in one folder whose names clean up to the same filename (`A. Sum` exists in every contest) are told apart by contest: the second one becomes `A__Sum__<contest>.cpp`. Importing the same problem again opens the file you have, whichever link you used. In different folders both keep the plain name.
 
 ## From Zed or a script
 

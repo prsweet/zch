@@ -113,6 +113,10 @@ impl Helper {
         match (import.save_error, import.kind) {
             // The header already names the problem.
             (Some(e), _) => self.status.error(format!("cases not saved — {e}")),
+            (None, _) if import.name_was_taken => self.status.info(format!(
+                "another problem has this name · saved as {}",
+                file_name(&code_path)
+            )),
             (None, ImportKind::Received) => self.status.success(match count {
                 0 => "received · no samples, r runs it live".to_string(),
                 1 => "received · 1 sample".to_string(),
@@ -130,7 +134,10 @@ impl Helper {
                 .status
                 .info(format!("the site's samples changed · kept your {cases}")),
             (None, ImportKind::AlreadyHere { .. }) => {
-                self.status.success(format!("already here · {cases}"));
+                self.status.success(format!(
+                    "already here · opened {} · {cases}",
+                    file_name(&code_path)
+                ));
             }
         }
         Some(code_path)
@@ -208,4 +215,8 @@ impl Helper {
         self.listener = Listener::Down(reason.clone());
         self.status.error(reason);
     }
+}
+
+fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
+    path.file_name().unwrap_or_default().to_string_lossy()
 }

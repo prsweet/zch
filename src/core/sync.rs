@@ -9,7 +9,9 @@ use std::{
 
 use crate::core::{
     ActiveProblem, Language,
-    case_store::{Entry, Location, at_file, cases_from_same_url, read_url_header, same_cases},
+    case_store::{
+        Entry, Location, at_file, cases_from_same_url, problem_key, read_url_header, same_cases,
+    },
     fs_ops::FsOps,
 };
 
@@ -73,7 +75,7 @@ impl Index {
         let url = entry.problem.url.trim();
         if !url.is_empty() {
             self.by_url
-                .entry(url.to_string())
+                .entry(problem_key(url))
                 .or_default()
                 .push(position);
         }
@@ -91,7 +93,7 @@ impl Index {
         here: &'a Location,
     ) -> impl Iterator<Item = (usize, &'a Entry)> {
         self.by_url
-            .get(url.trim())
+            .get(&problem_key(url))
             .into_iter()
             .flatten()
             .filter_map(|position| Some((*position, self.entries[*position].as_ref()?)))
@@ -457,7 +459,8 @@ mod tests {
             fs::remove_dir_all(file.parent().unwrap()).unwrap();
         }
         let file = setup.folder("three").join("A.cpp");
-        fs::write(&file, format!("// URL: {}\n", url("A"))).unwrap();
+        // Another link to the same problem.
+        fs::write(&file, format!("// URL: {}/\n", url("A").to_lowercase())).unwrap();
 
         let report = setup.sync();
         assert_eq!((report.linked, report.fine), (0, 0));

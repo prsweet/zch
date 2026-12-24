@@ -2583,7 +2583,12 @@ fn n_opens_the_changelog_and_it_scrolls() {
     dump_screen(&terminal);
     let shown = screen_text(&terminal);
     assert!(shown.contains("What's new"), "{shown}");
-    assert!(shown.contains(env!("CARGO_PKG_VERSION")), "{shown}");
+    // Between releases the notes start with the unreleased ones.
+    let version = env!("CARGO_PKG_VERSION");
+    assert!(
+        shown.contains("Unreleased") || shown.contains(version),
+        "{shown}"
+    );
     assert!(shown.contains("WHAT'S NEW"), "the mode badge says so");
 
     let (max, page) = helper.changelog_limits;
