@@ -1,9 +1,9 @@
 //! How much air the layout leaves: normal, or compact for a small split.
 //!
 //! Like the theme, the choice is one global the whole screen reads, so the
-//! config sheet can preview it live. The rows themselves belong to whoever
-//! draws them: each layout keeps a normal and a compact set of values and
-//! [`pick`]s one, and nothing else asks which mode is on.
+//! config sheet can preview it live. Compact tightens the frame (header and
+//! footer) and never the cases. The frame keeps a normal and a compact set of
+//! values and [`pick`]s one, and nothing else asks which mode is on.
 //!
 //! This is the user's setting, not the terminal's size: a narrow card
 //! shortening its verdict is a separate decision, made from its width.

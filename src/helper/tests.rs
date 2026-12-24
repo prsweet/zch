@@ -1874,7 +1874,7 @@ fn judged_helper(work: PathBuf, fs_ops: &FsOps) -> Helper {
 /// `ZCH_DUMP=1 cargo test compact_shows -- --nocapture` prints the normal
 /// and then the compact layout at each size.
 #[test]
-fn compact_shows_more_of_the_cases_and_keeps_every_area_in_place() {
+fn compact_shrinks_the_frame_and_leaves_the_cases_alone() {
     let root = temp_root("compact");
     let fs_ops = FsOps::with_root(root.clone());
     let work = root.join("problems");
@@ -1897,7 +1897,8 @@ fn compact_shows_more_of_the_cases_and_keeps_every_area_in_place() {
             assert!(!screen.contains("too small"), "{screen}");
             assert!(screen.contains("Submissions"), "{screen}");
             assert!(row_text(&terminal, height - 1).contains("help"), "{screen}");
-            rows.push(helper.tc_list.testcases[1].row_height());
+            assert_eq!(helper.tc_list.testcases[1].row_height(), 11);
+            rows.push(helper.tc_list.available_height);
 
             let buffer = terminal.backend().buffer();
             for tc in &helper.tc_list.testcases {
@@ -1919,18 +1920,7 @@ fn compact_shows_more_of_the_cases_and_keeps_every_area_in_place() {
                 .expect("the listing");
             assert_eq!(row_text(&terminal, listing - 1).trim(), "", "ls gap");
         }
-        assert_eq!(rows, [11, 6], "rows of a one-line case");
-    }
-
-    // At 60 by 30 the last case's output is on screen only when compact.
-    helper.handle_event(key(KeyCode::Esc));
-    helper.dir_terminal.clear_output();
-    for compact in [false, true] {
-        density::set_compact(compact);
-        let mut terminal = Terminal::new(TestBackend::new(60, 30)).unwrap();
-        terminal.draw(|f| helper.draw(f)).unwrap();
-        let screen = screen_text(&terminal);
-        assert_eq!(screen.contains("killed by SIGSEGV"), compact, "{screen}");
+        assert!(rows[1] > rows[0], "compact leaves the cases more rows");
     }
 
     let _ = std::fs::remove_dir_all(&root);
@@ -1968,7 +1958,7 @@ fn text_areas_follow_a_half_scrolled_case() {
         terminal.draw(|f| helper.draw(f)).unwrap();
         let screen = screen_text(&terminal);
         let buffer = terminal.backend().buffer();
-        let list_rows = 3..3 + body_height as u16;
+        let list_rows = 4..4 + body_height as u16;
         for tc in &helper.tc_list.testcases {
             for (pane, text) in [&tc.input_box, &tc.expected_box, &tc.got_box]
                 .into_iter()
@@ -1977,11 +1967,14 @@ fn text_areas_follow_a_half_scrolled_case() {
                 if pane.rect.is_empty() {
                     continue;
                 }
-                // Every visible row but the floor belongs to the text.
-                let floor = (pane.rect.top()..pane.rect.bottom())
-                    .filter(|y| buffer[(pane.rect.x, *y)].symbol() == "▝")
-                    .count() as u16;
-                assert_eq!(text.height, pane.rect.height - floor, "{scroll}\n{screen}");
+                // Every row with text on it can be selected.
+                let text_x = pane.rect.x + 3;
+                for y in pane.rect.top()..pane.rect.bottom() {
+                    let edge = buffer[(pane.rect.x, y)].symbol();
+                    if edge == "▐" && buffer[(text_x, y)].symbol() != " " {
+                        assert!(text.contains((text_x, y).into()), "{scroll}\n{screen}");
+                    }
+                }
                 assert!(
                     text.is_empty()
                         || (list_rows.contains(&text.y) && text.bottom() <= list_rows.end),

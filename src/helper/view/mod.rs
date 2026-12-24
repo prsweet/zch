@@ -71,11 +71,12 @@ const NORMAL: FrameSpacing = FrameSpacing {
     footer_pad: 1,
 };
 
-/// The rules and the header's own colour already part these blocks.
+/// Only the header and footer close up. The cases keep their own spacing and
+/// the blank row on either side, or the whole screen reads as one block.
 const COMPACT: FrameSpacing = FrameSpacing {
     header_pad: 0,
     header_gap: 0,
-    body_gap: 0,
+    body_gap: 1,
     footer_pad: 0,
 };
 
@@ -394,17 +395,17 @@ mod tests {
     }
 
     #[test]
-    fn compact_gives_every_blank_row_to_the_body() {
+    fn compact_closes_the_frame_up_but_keeps_the_body_apart() {
         density::set_compact(true);
         let r = regions(Rect::new(0, 0, 60, 30), chrome::header_rows(1), 2);
         assert_eq!(r.header.height, 2, "the app bar and the folder");
         assert_eq!(r.rule.y, 2);
-        assert_eq!(r.body.y, 3);
-        assert_eq!(r.body.bottom(), r.footer_rule.y);
+        assert_eq!(r.body.y, 4, "a blank row above the cases");
+        assert_eq!(r.body.bottom() + 1, r.footer_rule.y, "and one below");
         assert_eq!(r.footer_rule.bottom(), r.submissions.y);
         assert_eq!(r.submissions.bottom(), r.console.y);
 
-        let tight = regions(Rect::new(0, 0, 60, 12), 4, 4);
+        let tight = regions(Rect::new(0, 0, 60, 14), 4, 4);
         assert!(tight.body.height >= 4, "{tight:?}");
     }
 

@@ -25,11 +25,7 @@ zch adds no flags of its own. Type a flag and press `Enter` to add it:
 
 ### Compact
 
-Compact takes out the blank rows, for a small split:
-
-- Boxes have no padding rows, and their names sit on the bottom edge. A case with one line in and one line out takes 6 rows instead of 11.
-- Folded cases stack with no gap. Open cases keep one blank row between them.
-- The header, the submissions and the console sit right against the cases.
+Compact closes up the header and footer, so more cases fit in a small split. The cases themselves look the same, with a blank row above and below them.
 
 ## config.json
 

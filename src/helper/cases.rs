@@ -105,7 +105,7 @@ impl Helper {
         };
         if problem.original.is_none() {
             self.status
-                .warn("original samples unknown — import the problem again");
+                .warn("no originals saved yet — import the problem again");
         } else if self.originals_to_restore().is_none() {
             self.status.info("these are already the original samples");
         } else {

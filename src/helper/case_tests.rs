@@ -252,7 +252,7 @@ fn o_says_when_the_originals_are_unknown() {
     assert!(matches!(helper.input_mode, InputMode::Normal));
     assert_eq!(
         console_text(&helper),
-        "original samples unknown — import the problem again"
+        "no originals saved yet — import the problem again"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

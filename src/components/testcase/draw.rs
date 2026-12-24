@@ -13,7 +13,8 @@ use ratatui_textarea::TextArea;
 use super::{
     ActiveBox, CaseFocus, CaseVerdict, CaseView, RunState, TestCase,
     layout::{
-        BOX_EDGE, BOX_GAP, COLUMN_GAP, HEADER_ROWS, LABEL_COLUMN, LABEL_START, spacing, text_area,
+        BOX_EDGE, BOX_FRAME_ROWS, BOX_GAP, BOX_PAD_X, CARD_GAP, CARD_PAD_RIGHT, COLUMN_GAP,
+        HEADER_GAP, HEADER_ROWS, LABEL_COLUMN, LABEL_START, text_area,
     },
     output::{pane_lines, pane_lines_cut},
 };
@@ -47,11 +48,10 @@ impl TestCase {
             return;
         }
 
-        let spacing = spacing();
         // The card is every row but the trailing gap that keeps cases
         // apart. It sits on the canvas: only the got box is filled.
         let card = Rect {
-            height: area.height.saturating_sub(self.gap_below()).max(1),
+            height: area.height.saturating_sub(CARD_GAP).max(1),
             ..area
         };
 
@@ -79,32 +79,29 @@ impl TestCase {
         let input_rows = self.input_lines() as u16;
         let output_rows = self.output_rows() as u16;
         let box_x = area.x + LABEL_START;
-        let box_width = area
-            .width
-            .saturating_sub(LABEL_START + spacing.card_pad_right);
+        let box_width = area.width.saturating_sub(LABEL_START + CARD_PAD_RIGHT);
         let half = box_width.saturating_sub(BOX_GAP) / 2;
 
         // Each pane is open at the top and right: a left edge and a floor
         // frame it. Expected and got share a row of boxes.
-        let frame_rows = spacing.box_frame_rows();
         self.input_box.rect = Rect {
             x: box_x,
-            y: area.y + HEADER_ROWS + spacing.header_gap,
+            y: area.y + HEADER_ROWS + HEADER_GAP,
             width: box_width,
-            height: input_rows + frame_rows,
+            height: input_rows + BOX_FRAME_ROWS,
         };
         let output_y = self.input_box.rect.bottom();
         self.expected_box.rect = Rect {
             x: box_x,
             y: output_y,
             width: half,
-            height: output_rows + frame_rows,
+            height: output_rows + BOX_FRAME_ROWS,
         };
         self.got_box.rect = Rect {
             x: box_x + half + BOX_GAP,
             y: output_y,
             width: box_width.saturating_sub(half + BOX_GAP),
-            height: output_rows + frame_rows,
+            height: output_rows + BOX_FRAME_ROWS,
         };
         // Boxes may run past a partially scrolled card; draw what fits.
         let input_box = self.input_box.rect.intersection(area);
@@ -247,9 +244,7 @@ impl TestCase {
         let region = Rect {
             x: row.x + LABEL_START,
             // Ends where the boxes do.
-            width: row
-                .width
-                .saturating_sub(LABEL_START + spacing().card_pad_right),
+            width: row.width.saturating_sub(LABEL_START + CARD_PAD_RIGHT),
             ..row
         };
         ui::row_buf(buf, region, Line::from(left), right);
@@ -343,39 +338,24 @@ fn pane_box(buf: &mut Buffer, rect: Rect, frame: Color, fill: Option<Color>) {
     }
 }
 
-/// A box's name against its right edge, in the accent while the box is being
-/// edited. It never shares a row with text: it goes in the top padding row,
-/// or, when boxes have no padding, on the floor, which stops short of it.
-/// Skipped when that row is outside `visible`.
+/// A box's name in its top padding row, against its right edge, in the accent
+/// while the box is being edited; skipped when that row is outside `visible`.
 fn box_label(buf: &mut Buffer, rect: Rect, visible: Rect, label: &str, active: bool) {
     let style = if active {
         Style::new().fg(theme::accent()).bold()
     } else {
         Style::new().fg(theme::faint())
     };
-    let spacing = spacing();
-    let (row, label) = if spacing.box_pad_y > 0 {
-        let row = Rect {
-            x: rect.x + BOX_EDGE + spacing.box_pad_x,
-            width: rect.width.saturating_sub(BOX_EDGE + spacing.box_pad_x * 2),
-            height: 1,
-            ..rect
-        };
-        (row, label.to_string())
-    } else {
-        let row = Rect {
-            x: rect.x + BOX_EDGE,
-            y: rect.bottom().saturating_sub(BOX_EDGE),
-            width: rect.width.saturating_sub(BOX_EDGE),
-            height: BOX_EDGE,
-        };
-        // The space clears the floor's last cell before the name.
-        (row, format!(" {label}"))
+    let row = Rect {
+        x: rect.x + BOX_EDGE + BOX_PAD_X,
+        width: rect.width.saturating_sub(BOX_EDGE + BOX_PAD_X * 2),
+        height: 1,
+        ..rect
     };
     if row.width == 0 || row.intersection(visible) != row {
         return;
     }
-    Paragraph::new(Span::styled(label, style))
+    Paragraph::new(Span::styled(label.to_string(), style))
         .alignment(ratatui::layout::Alignment::Right)
         .render(row, buf);
 }
@@ -432,11 +412,11 @@ mod tests {
 
     use super::super::{
         diff::extra_style,
+        layout::CARD_CHROME_ROWS,
         output::INLINE_PREVIEW_MAX_BYTES,
         test_util::{contents, red_spans},
     };
     use super::*;
-    use crate::components::density;
     use ratatui::{Terminal, backend::TestBackend};
 
     fn view(focus: CaseFocus, active_box: ActiveBox, state: RunState) -> CaseView {
@@ -632,53 +612,6 @@ mod tests {
         );
     }
 
-    /// With no padding rows the names sit on the floors, so no text row,
-    /// however full, can meet one; and both the boxes and the text areas
-    /// are where they were drawn.
-    #[test]
-    fn compact_names_sit_on_the_floor_clear_of_the_text() {
-        density::set_compact(true);
-        let long = "7".repeat(200);
-        let mut tc = TestCase::new(&format!("{long}\n{long}"), &long);
-        tc.set_result(CaseVerdict::WA { ms: 9 }, "0".into());
-        tc.collapsed = false;
-        for width in [20, 48, 80] {
-            let area = Rect::new(0, 0, width, tc.row_height() as u16);
-            let mut buffer = Buffer::empty(area);
-            tc.draw_tc(
-                &mut buffer,
-                area,
-                &view(CaseFocus::Edit, ActiveBox::Expected, RunState::Idle),
-            );
-            let row = |rect: Rect, y: u16| -> String {
-                (rect.left()..rect.right())
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect()
-            };
-            let texts = tc.text_regions();
-            let panes = [
-                (tc.input_box.rect, texts[0], "inp"),
-                (tc.expected_box.rect, texts[1], "exp"),
-            ];
-            for (rect, text, name) in panes {
-                for y in text.top()..text.bottom() {
-                    assert!(!row(rect, y).contains(name), "{}", row(rect, y));
-                    assert_eq!(buffer[(text.x, y)].symbol(), "7");
-                }
-                let floor = rect.bottom() - 1;
-                assert_eq!(text.bottom(), floor, "the floor is right under the text");
-                assert!(row(rect, floor).starts_with('▝'));
-                assert!(row(rect, floor).ends_with(&format!("▀ {name}")));
-            }
-            let name = tc.expected_box.rect;
-            assert_eq!(
-                buffer[(name.right() - 1, name.bottom() - 1)].fg,
-                theme::accent(),
-                "the box being edited has its name lit"
-            );
-        }
-    }
-
     #[test]
     fn panes_are_labelled_and_divided() {
         let mut tc = TestCase::new("5", "10");
@@ -729,7 +662,7 @@ mod tests {
         assert_eq!(buffer[(got_text.x, got_text.y)].symbol(), "0");
         assert_eq!(
             tc.text_regions()[0].x,
-            LABEL_START + BOX_EDGE + spacing().box_pad_x,
+            LABEL_START + BOX_EDGE + BOX_PAD_X,
             "text starts inside the box border and its padding"
         );
     }
@@ -778,7 +711,7 @@ mod tests {
             rows < 20,
             "huge output must not inflate the pane: {rows} rows"
         );
-        assert_eq!(tc.row_height(), spacing().card_chrome_rows() + 1 + rows);
+        assert_eq!(tc.row_height(), CARD_CHROME_ROWS + 1 + rows);
         assert!(
             tc.got_view(RunState::Idle)
                 .last()

@@ -8,7 +8,7 @@
 - A problem you already have in another folder starts from its original samples when you open its file.
 - `zch sync [folder]` finds your cases again after a folder was moved or renamed, and converts cases saved by older versions.
 - `zch send` for the file that is already open keeps unsaved edits and the verdicts on screen, and `zch send r` runs what is on screen.
-- A compact layout for small splits: turn on `compact` in the config sheet (`c`). It drops the blank rows, so a small case takes 6 rows instead of 11 and folded cases stack.
+- A compact layout for small splits: turn on `compact` in the config sheet (`c`). It closes up the header and footer and leaves the cases as they are.
 - If the config can't be saved, the previewed theme goes back to the saved one.
 - The directory console (`d`) leaves a blank row between the command line and its output.
 
