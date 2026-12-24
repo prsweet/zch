@@ -2,6 +2,7 @@
 //! by `zch send`, and the replies `zch send` prints.
 
 use super::*;
+use crate::core::fs_ops::url_from_header;
 
 impl Helper {
     /// Handle an externally triggered command (HTTP / Zed task). The result is
@@ -126,7 +127,10 @@ impl Helper {
             }
             Err(_) => ActiveProblem {
                 name: stem.clone(),
-                url: url_from_code(file).unwrap_or_default(),
+                url: std::fs::read_to_string(file)
+                    .ok()
+                    .and_then(|code| url_from_header(&code))
+                    .unwrap_or_default(),
                 time_limit: 0,
                 test_cases: Vec::new(),
                 code_file: file.to_path_buf(),
@@ -172,13 +176,4 @@ impl Helper {
         self.listener = Listener::Down(reason.clone());
         self.status.error(reason);
     }
-}
-
-pub(super) fn url_from_code(path: &Path) -> Option<String> {
-    let content = std::fs::read_to_string(path).ok()?;
-    content.lines().take(5).find_map(|line| {
-        line.strip_prefix("// URL: ")
-            .or_else(|| line.strip_prefix("# URL: "))
-            .map(|s| s.trim().to_string())
-    })
 }

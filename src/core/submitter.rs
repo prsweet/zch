@@ -15,6 +15,7 @@ use crate::{
         HelperCommand,
         PassingCommand::{self, ToHelper},
         SubmitConfig, SubmitterCommand,
+        fs_ops::url_from_header,
     },
     error::AppError,
 };
@@ -106,7 +107,7 @@ fn plan(config: &SubmitConfig) -> Result<(SubmissionInfo, Platform), AppError> {
         .map_err(|e| AppError::Io(format!("cannot read {}: {e}", config.file_path.display())))?;
 
     let url = if config.url.is_empty() {
-        url_from_file(&code).ok_or_else(|| {
+        url_from_header(&code).ok_or_else(|| {
             AppError::ParseError(
                 "no problem URL found (receive the problem with Competitive Companion first)"
                     .to_string(),
@@ -652,15 +653,6 @@ fn strip_metadata(code: &str) -> String {
         .filter(|l| !(l.starts_with("// URL:") || l.starts_with("# URL:")))
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn url_from_file(code: &str) -> Option<String> {
-    code.lines()
-        .find_map(|l| {
-            l.strip_prefix("// URL: ")
-                .or_else(|| l.strip_prefix("# URL: "))
-        })
-        .map(|s| s.trim().to_string())
 }
 
 fn safari_installed() -> bool {

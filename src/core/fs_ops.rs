@@ -153,7 +153,8 @@ impl FsOps {
 
         for ext in ["cpp", "py", "java"] {
             let source = code_dir.join(format!("{stem}.{ext}"));
-            if let Some(existing) = source_url(&source)
+            if let Ok(code) = fs::read_to_string(&source)
+                && let Some(existing) = url_from_header(&code)
                 && existing != url
             {
                 return true;
@@ -224,10 +225,7 @@ impl FsOps {
                 let content = fs::read_to_string(&file_path).map_err(|e| {
                     AppError::Io(format!("cannot read {}: {e}", file_path.display()))
                 })?;
-                let has_url = content
-                    .lines()
-                    .take(3)
-                    .any(|l| l.starts_with("// URL:") || l.starts_with("# URL:"));
+                let has_url = url_header_values(&content).next().is_some();
                 if !has_url {
                     write_atomic(
                         &file_path,
@@ -393,15 +391,20 @@ fn short_hash(input: &str) -> String {
     format!("{:08x}", hash & 0xffff_ffff)
 }
 
-/// The `// URL:` / `# URL:` header written into generated source files.
-fn source_url(path: &Path) -> Option<String> {
-    let content = fs::read_to_string(path).ok()?;
-    content.lines().take(3).find_map(|line| {
-        line.strip_prefix("// URL: ")
-            .or_else(|| line.strip_prefix("# URL: "))
-            .map(str::trim)
-            .map(str::to_string)
+/// What follows `// URL:` / `# URL:` at the top of a source file. Only the
+/// first lines count: a match deep inside the file is not a header.
+fn url_header_values(code: &str) -> impl Iterator<Item = &str> {
+    code.lines().take(5).filter_map(|line| {
+        line.strip_prefix("// URL:")
+            .or_else(|| line.strip_prefix("# URL:"))
     })
+}
+
+/// The problem URL from the header `write_code_file` puts into source files.
+pub fn url_from_header(code: &str) -> Option<String> {
+    url_header_values(code)
+        .find_map(|value| value.strip_prefix(' '))
+        .map(|url| url.trim().to_string())
 }
 
 /// One-time move from the old `~/.zed-cp-helper` layout (best effort).
@@ -496,6 +499,20 @@ mod tests {
             .count();
         assert_eq!(leftovers, 0);
         let _ = fs::remove_dir_all(&ops.root_dir);
+    }
+
+    #[test]
+    fn the_url_header_is_only_read_from_the_first_five_lines() {
+        let url = Some("https://codeforces.com/contest/1/problem/A".to_string());
+        for header in [
+            "// URL: https://codeforces.com/contest/1/problem/A",
+            "# URL: https://codeforces.com/contest/1/problem/A  ",
+        ] {
+            assert_eq!(url_from_header(header), url);
+            assert_eq!(url_from_header(&format!("\n\n\n\n{header}\n")), url);
+            assert_eq!(url_from_header(&format!("\n\n\n\n\n{header}\n")), None);
+        }
+        assert_eq!(url_from_header("int main() {}\n"), None);
     }
 
     #[test]
