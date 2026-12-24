@@ -699,18 +699,23 @@ impl DirTerminal {
     }
 }
 
+/// The path with the home folder as `~`.
+pub fn home_relative(path: &Path) -> String {
+    let shown = path.display().to_string();
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() && shown.starts_with(&home) => {
+            format!("~{}", &shown[home.len()..])
+        }
+        _ => shown,
+    }
+}
+
 /// `  ~/cp/round912`: a folder icon, then the path as segments with the
 /// current folder in the reading colour and its parents muted. When the
 /// path is too long, leading segments give way to `…`. `glow` (0 → 1)
 /// brings the current folder in from the accent after a `cd`.
 fn breadcrumb(path: &Path, width: usize, glow: f32) -> Line<'static> {
-    let shown = path.display().to_string();
-    let shown = match std::env::var("HOME") {
-        Ok(home) if !home.is_empty() && shown.starts_with(&home) => {
-            format!("~{}", &shown[home.len()..])
-        }
-        _ => shown,
-    };
+    let shown = home_relative(path);
     let mut segments: Vec<String> = shown
         .split('/')
         .filter(|segment| !segment.is_empty())

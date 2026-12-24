@@ -53,7 +53,7 @@ Cases are saved per folder and file name, so two files named `A.cpp` in differen
 
 ## Mouse
 
-- **Rest the pointer** on the problem name or the folder in the header, or click it, to see both in full, each with a `copy` button. The folder is copied as a full path. zch does not need keyboard focus for this, as long as the terminal reports mouse movement to it.
+- **Rest the pointer** on the folder or the problem name in the header, or click it, to see it in full. Click the card to copy it; the folder is copied as a full path. zch does not need keyboard focus for this, as long as the terminal reports mouse movement to it.
 - **Double-click** anything shown cut short to read it whole: a case box whose content does not fit, a capped output, a config error, a console message, a submission or a file listing. Text that already fits opens nothing.
 - In that viewer, scroll with the wheel, `↑` / `↓`, `←` / `→` and `PgUp` / `PgDn`, or drag either scrollbar. `Esc` closes it.
 - **Drag** across text inside a panel to select it; releasing copies it to the clipboard.

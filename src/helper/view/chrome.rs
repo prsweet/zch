@@ -1,7 +1,5 @@
 //! The frame around the work: header, progress rule, submissions, console.
 
-use unicode_width::UnicodeWidthStr;
-
 use super::*;
 
 /// Opens help from anywhere: Ctrl-H is never text. Option-H works too,
@@ -11,36 +9,11 @@ pub(in crate::helper) const HELP_KEY: &str = "Ctrl-H";
 /// Nerd Font powerline arrow: closes the mode segment into the console.
 const SEGMENT_END: &str = "\u{e0b0}";
 
-/// Between `zch`, the folder and the problem.
-const HEADER_GAP: u16 = 3;
-/// Rows a folder row of its own adds: the row and the gap above it.
-pub(super) const SPLIT_ROWS: u16 = 2;
-const NO_PROBLEM: &str = "no problem loaded";
-
 impl Helper {
-    /// Whether the folder gets a row of its own: when its whole path does not
-    /// fit beside the problem, and the terminal has the rows to spare.
-    pub(in crate::helper) fn header_is_split(&self, area: Rect) -> bool {
-        let name = self
-            .active_problem
-            .as_ref()
-            .map_or(NO_PROBLEM.width(), |problem| 2 + problem.name.width());
-        let mark = Line::from(wordmark()).width();
-        let needed = mark + HEADER_GAP as usize * 2 + self.dir_terminal.path_width() + name;
-        needed > area.width.saturating_sub(ui::GUTTER * 2) as usize
-            && area.height >= MIN_HEIGHT + SPLIT_ROWS
-    }
-
-    /// The header, on the raised surface: `zch`, the folder and the problem
-    /// on one row, or, `split`, the folder on a row of its own. `d` turns
-    /// the folder's row into the directory console, whose output goes below.
-    pub(in crate::helper) fn draw_header(
-        &mut self,
-        frame: &mut Frame,
-        area: Rect,
-        split: bool,
-        now: Instant,
-    ) {
+    /// The header: one row on the raised surface, and the output of the last
+    /// directory command below it. `d` turns the row into the directory
+    /// console.
+    pub(in crate::helper) fn draw_header(&mut self, frame: &mut Frame, area: Rect, now: Instant) {
         ui::fill(frame, area, theme::surface());
         self.header_area = area;
         self.header_text.clear();
@@ -50,76 +23,51 @@ impl Helper {
             height: area.height.saturating_sub(HEADER_PAD * 2),
             ..area
         };
-        let top = Rect {
+        let row = Rect {
             height: 1,
             ..content
         };
-        let skip = if split { SPLIT_ROWS } else { 0 };
-        let path = Rect {
-            y: content.y + skip,
-            height: content.height.saturating_sub(skip),
-            ..content
-        };
-        let path_row = Rect { height: 1, ..path };
-        let directory = self.input_mode == InputMode::Directory;
-        if split {
-            let mark = Line::from(wordmark()).width();
-            self.draw_app_bar(frame, top, mark, now);
-        }
-        if directory {
-            self.dir_terminal.draw_path(frame, path_row, true, now);
-        } else if split {
-            self.draw_folder(frame, path_row, now);
+        if self.input_mode == InputMode::Directory {
+            self.dir_terminal.draw_path(frame, row, true, now);
         } else {
-            self.draw_one_line_header(frame, top, now);
+            self.draw_app_bar(frame, row, now);
         }
-        self.dir_terminal.draw_output(frame, path, now);
+        self.dir_terminal.draw_output(frame, content, now);
         self.text_regions.push(content);
     }
 
-    /// `zch` on the left and the loaded problem on the right, clear of the
-    /// `taken` cells on the left. Returns the room left between the two.
-    fn draw_app_bar(&mut self, frame: &mut Frame, row: Rect, taken: usize, now: Instant) -> Rect {
+    /// `zch   ~/cp/round912` on the left, the loaded problem on the right.
+    /// The current folder always shows: its parents go first, then the end
+    /// of the problem's name. Only a folder name wider than half the row is
+    /// cut too, so the problem keeps some room. Resting on either shows it
+    /// whole.
+    fn draw_app_bar(&mut self, frame: &mut Frame, row: Rect, now: Instant) {
+        const GAP: u16 = 3;
         let left = Line::from(wordmark());
         let mark = left.width() as u16;
-        let right = self.problem_label(row, taken, now);
-        let label = right.width() as u16;
-        if self.active_problem.is_some() {
-            self.header_text.push(Rect {
-                x: row.right().saturating_sub(label),
-                width: label,
-                ..row
-            });
-        }
-        ui::row(frame, row, left, right);
-        Rect {
-            x: row.x + mark + HEADER_GAP,
-            width: row.width.saturating_sub(mark + HEADER_GAP * 2 + label),
-            ..row
-        }
-    }
-
-    /// `zch   ~/cp/round912` on the left, the loaded problem on the right.
-    /// The current folder always shows: when the terminal is too low for a
-    /// second row, its parents go first, then the end of the problem's name.
-    /// Only a folder name wider than half the row is cut too, so the problem
-    /// keeps some room.
-    fn draw_one_line_header(&mut self, frame: &mut Frame, row: Rect, now: Instant) {
-        let mark = Line::from(wordmark()).width();
         let reserved = self.dir_terminal.folder_width().min(row.width as usize / 2);
         // The label keeps two cells clear by itself; the rest of the gap
         // is taken here.
-        let taken = mark + HEADER_GAP as usize * 2 - 2 + reserved;
-        let folder = self.draw_app_bar(frame, row, taken, now);
-        self.draw_folder(frame, folder, now);
-    }
-
-    fn draw_folder(&mut self, frame: &mut Frame, room: Rect, now: Instant) {
-        self.dir_terminal.draw_path(frame, room, false, now);
-        self.header_text.push(Rect {
-            width: room.width.min(self.dir_terminal.path_width() as u16),
-            ..room
-        });
+        let taken = (mark + GAP * 2 - 2) as usize + reserved;
+        let right = self.problem_label(row, taken, now);
+        let label = right.width() as u16;
+        let room = row.width.saturating_sub(mark + GAP * 2 + label);
+        let folder = Rect {
+            x: row.x + mark + GAP,
+            width: room.min(self.dir_terminal.path_width() as u16),
+            ..row
+        };
+        ui::row(frame, row, left, right);
+        self.dir_terminal.draw_path(frame, folder, false, now);
+        self.header_text.push((HeaderItem::Folder, folder));
+        if self.active_problem.is_some() {
+            let label = Rect {
+                x: row.right().saturating_sub(label),
+                width: label,
+                ..row
+            };
+            self.header_text.push((HeaderItem::Problem, label));
+        }
     }
 
     /// The loaded problem for the right end of `row`, clear of the `taken`
@@ -156,7 +104,10 @@ impl Helper {
                     ),
                 ])
             }
-            None => Line::from(Span::styled(NO_PROBLEM, Style::new().fg(theme::faint()))),
+            None => Line::from(Span::styled(
+                "no problem loaded",
+                Style::new().fg(theme::faint()),
+            )),
         }
     }
 

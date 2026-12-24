@@ -773,8 +773,6 @@ fn test_case_list_reserves_a_scroll_viewport() {
 
     let mut helper = Helper::new(work, &fs_ops);
     helper.new_problem(sample_problem());
-    // Short enough for the header to stay on one row.
-    helper.dir_terminal.cur_dir = PathBuf::from("/cp");
     let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
     terminal.draw(|f| helper.draw(f)).unwrap();
 
@@ -1921,86 +1919,74 @@ fn every_area_is_in_place_at_each_size() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The header is one row between blank ones while everything fits, and
-/// gives the folder a row of its own when it does not. `d` turns the
-/// folder's row into the console.
+/// The header is always one row between blank ones: the folder's parents
+/// give way first, then the problem's name. `d` turns it into the console.
 #[test]
-fn the_header_shows_the_whole_path_on_a_second_row_when_it_needs_one() {
+fn the_header_is_one_line_that_becomes_the_console() {
     let root = temp_root("header");
     let fs_ops = FsOps::with_root(root.clone());
     let work = root.join("problems").join("round912");
     std::fs::create_dir_all(work.join("extra")).unwrap();
-    let mut helper = judged_helper(work.clone(), &fs_ops);
-    let path = "/cp/learncp/binary-tree/round912";
-    helper.dir_terminal.cur_dir = PathBuf::from(path);
+    let mut helper = judged_helper(work, &fs_ops);
 
-    let draw = |helper: &mut Helper, width: u16, height: u16| {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    let draw = |helper: &mut Helper, width: u16| {
+        let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
         terminal.draw(|f| helper.draw(f)).unwrap();
         dump_screen(&terminal);
         assert_eq!(row_text(&terminal, 0).trim(), "");
         terminal
     };
-    // Wide: one row.
-    let terminal = draw(&mut helper, 90, 24);
-    let row = row_text(&terminal, 1);
-    assert!(row.contains("zch") && row.contains(path), "{row}");
-    assert!(row.trim_end().ends_with("● E_Prime_Destruction"), "{row}");
-    assert!(row_text(&terminal, 3).starts_with('▔'));
-
-    // Narrow: the folder moves down, whole, console and all.
-    let min = crate::components::splash::MIN_WIDTH;
-    for width in [min, 60] {
-        let terminal = draw(&mut helper, width, 24);
+    let widths = [crate::components::splash::MIN_WIDTH, 60, 110];
+    for width in widths {
+        let terminal = draw(&mut helper, width);
         let row = row_text(&terminal, 1);
+        assert!(row.contains("zch") && row.contains("round912"), "{row}");
         assert!(row.trim_end().ends_with("● E_Prime_Destruction"), "{row}");
-        assert!(!row.contains("round912"), "{row}");
         assert_eq!(row_text(&terminal, 2).trim(), "");
-        assert!(row_text(&terminal, 3).contains(path));
-        assert!(row_text(&terminal, 5).starts_with('▔'));
+        assert!(row_text(&terminal, 3).starts_with('▔'));
     }
-    helper.dir_terminal.cur_dir = work;
+
     helper.handle_event(key(KeyCode::Char('d')));
     type_text(&mut helper, "ls");
+    let row = row_text(&draw(&mut helper, 60), 1);
+    assert!(row.contains("❯ ls") && row.contains("round912"), "{row}");
+    assert!(!row.contains("E_Prime"), "{row}");
     helper.handle_event(key(KeyCode::Enter));
-    type_text(&mut helper, "pwd");
-    let terminal = draw(&mut helper, 60, 24);
-    assert!(row_text(&terminal, 1).contains("E_Prime"));
-    assert!(row_text(&terminal, 3).contains("❯ pwd"));
-    helper.handle_event(key(KeyCode::Esc));
+    let terminal = draw(&mut helper, 60);
+    assert_eq!(row_text(&terminal, 2).trim(), "");
+    assert!(row_text(&terminal, 3).contains("extra/"));
 
-    // Too low for a second row: the current folder stays whole, the
-    // problem's name loses its end.
-    helper.dir_terminal.clear_output();
+    // A long problem name loses its end; the current folder stays whole.
+    helper.handle_event(key(KeyCode::Esc));
     helper.active_problem.as_mut().unwrap().name = "Long".repeat(40);
-    for width in [min, 60, 110] {
-        let row = row_text(&draw(&mut helper, width, 21), 1);
+    for width in widths {
+        let row = row_text(&draw(&mut helper, width), 1);
         assert!(row.contains("zch") && row.contains("round912"), "{row}");
         assert!(row.contains("● Long") && row.contains('…'), "{row}");
     }
     // Two long names share the row.
     helper.dir_terminal.cur_dir = PathBuf::from("/").join("folder".repeat(20));
-    let row = row_text(&draw(&mut helper, 60, 21), 1);
+    let row = row_text(&draw(&mut helper, 60), 1);
     assert!(row.contains("folderfolder"), "{row}");
     assert!(row.contains("● Long"), "{row}");
 
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Resting on the header opens a card with the whole name and path, whose
-/// buttons copy them; it closes when the pointer leaves or stops, on a key,
-/// and under a sheet.
+/// Resting on the folder or the problem drops a card with that one alone,
+/// in full, and clicking it copies. It closes when the pointer leaves or
+/// stops, on a key, and under a sheet.
 #[test]
-fn the_header_card_opens_on_hover_and_copies() {
+fn the_header_card_shows_and_copies_what_is_under_the_pointer() {
     let root = temp_root("header_card");
     let fs_ops = FsOps::with_root(root.clone());
     let work = root.join("problems");
     std::fs::create_dir_all(&work).unwrap();
     let mut helper = judged_helper(work, &fs_ops);
-    let name = "Long_Problem_Name_".repeat(4);
-    helper.active_problem.as_mut().unwrap().name = name.clone();
-    let path = format!("/cp/{}", "folder/".repeat(12));
-    helper.dir_terminal.cur_dir = PathBuf::from(&path);
+    let name = "H__Recover_Binary_Search_Tree_From_Its_Preorder";
+    helper.active_problem.as_mut().unwrap().name = name.into();
+    let path = "/cp/learncp/data-structures/binary-tree";
+    helper.dir_terminal.cur_dir = PathBuf::from(path);
     let mouse = |kind, at: Position| {
         Event::Mouse(ratatui::crossterm::event::MouseEvent {
             kind,
@@ -2009,66 +1995,80 @@ fn the_header_card_opens_on_hover_and_copies() {
             modifiers: KeyModifiers::NONE,
         })
     };
-    let mut terminal = Terminal::new(TestBackend::new(60, 24)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(64, 24)).unwrap();
     let mut draw = |helper: &mut Helper| {
         terminal.draw(|f| helper.draw(f)).unwrap();
         dump_screen(&terminal);
-        screen_text(&terminal)
-    };
-    let rest = |helper: &mut Helper| {
-        let card = helper.header_card.as_mut().expect("on its way");
-        card.opens_at = Instant::now();
+        // Below the header, which has both names itself.
+        (3..24)
+            .map(|y| row_text(&terminal, y))
+            .collect::<Vec<_>>()
+            .join("\n")
     };
 
     draw(&mut helper);
-    let on_name = helper.header_text[0].as_position();
+    let at = |helper: &Helper, item| {
+        let found = helper.header_text.iter().find(|(i, _)| *i == item);
+        found.unwrap().1.as_position()
+    };
+    let on_folder = at(&helper, HeaderItem::Folder);
+    let on_name = at(&helper, HeaderItem::Problem);
     let away = Position::new(30, 15);
-    helper.handle_event(mouse(MouseEventKind::Moved, on_name));
-    assert!(
-        !draw(&mut helper).contains("copy"),
-        "not while passing over"
-    );
-    assert!(helper.frame_interval(Instant::now()).unwrap() < Duration::from_secs(1));
+    helper.handle_event(mouse(MouseEventKind::Moved, on_folder));
+    assert!(!draw(&mut helper).contains("[copy]"), "not while passing");
     helper.handle_event(mouse(MouseEventKind::Moved, away));
     assert!(helper.header_card.is_none());
 
-    helper.handle_event(mouse(MouseEventKind::Moved, on_name));
-    rest(&mut helper);
+    helper.handle_event(mouse(MouseEventKind::Moved, on_folder));
+    helper.header_card.as_mut().unwrap().opens_at = Instant::now();
     assert_eq!(
         helper.frame_interval(Instant::now()),
         Some(Duration::ZERO),
         "drawn as soon as it is due"
     );
     let screen = draw(&mut helper);
-    let letters: String = screen.split_whitespace().collect();
-    assert_eq!(screen.matches(" copy ").count(), 2, "{screen}");
-    assert!(letters.contains("Long_Problem_Name_"), "{screen}");
-    let buttons = helper.header_card.as_ref().unwrap().buttons.clone();
+    assert!(screen.contains(path) && !screen.contains(name), "{screen}");
+    assert_eq!(screen.matches("[copy]").count(), 1, "{screen}");
 
-    // Across the padding and the rule, onto a button.
-    let below = Position::new(on_name.x, helper.header_area.bottom() - 1);
-    helper.handle_event(mouse(MouseEventKind::Moved, below));
-    assert!(helper.header_card.is_some(), "still on the way");
-    for (item, button) in buttons {
-        let at = button.as_position();
-        helper.handle_event(mouse(MouseEventKind::Moved, at));
-        helper.handle_event(mouse(MouseEventKind::Down(MouseButton::Left), at));
-        helper.handle_event(mouse(MouseEventKind::Up(MouseButton::Left), at));
-        assert_eq!(helper.header_card.as_ref().unwrap().copied, Some(item));
+    // Straight on to the other one, which replaces it.
+    helper.handle_event(mouse(MouseEventKind::Moved, on_name));
+    let screen = draw(&mut helper);
+    assert!(screen.contains(name) && !screen.contains(path), "{screen}");
+
+    for (item, position, text) in [
+        (HeaderItem::Problem, on_name, name),
+        (HeaderItem::Folder, on_folder, path),
+    ] {
+        helper.handle_event(mouse(MouseEventKind::Moved, position));
+        draw(&mut helper);
+        // Down across the header's edge, onto the card, and a click.
+        let card = helper.header_card.as_ref().unwrap().area;
+        for y in [card.y - 1, card.y, card.y + 1] {
+            helper.handle_event(mouse(MouseEventKind::Moved, Position::new(card.x + 3, y)));
+            assert!(helper.header_card.is_some(), "still on the way");
+        }
+        let on_card = Position::new(card.x + 3, card.y + 1);
+        helper.handle_event(mouse(MouseEventKind::Down(MouseButton::Left), on_card));
+        helper.handle_event(mouse(MouseEventKind::Up(MouseButton::Left), on_card));
+        assert!(helper.header_card.as_ref().unwrap().copied);
         assert!(draw(&mut helper).contains("copied"));
+        assert_eq!(helper.header_item_text(item).as_deref(), Some(text));
     }
-    assert_eq!(helper.header_item_text(HeaderItem::Problem), Some(name));
-    assert_eq!(helper.header_item_text(HeaderItem::Folder), Some(path));
 
     // It goes by itself when the pointer has left the terminal.
     helper.header_card.as_mut().unwrap().moved_at -= Duration::from_secs(10);
-    assert!(!draw(&mut helper).contains("copy"));
+    draw(&mut helper);
     assert!(helper.header_card.is_none());
 
+    // Text too long for the screen wraps.
+    helper.active_problem.as_mut().unwrap().name = "Long_".repeat(30);
+    draw(&mut helper);
     // A click opens it at once; a key and a sheet close it.
+    let on_name = at(&helper, HeaderItem::Problem);
     helper.handle_event(mouse(MouseEventKind::Down(MouseButton::Left), on_name));
     helper.handle_event(mouse(MouseEventKind::Up(MouseButton::Left), on_name));
-    assert!(draw(&mut helper).contains(" copy "));
+    assert_eq!(draw(&mut helper).matches("Long_").count() / 25, 1);
+    assert!(helper.header_card.as_ref().unwrap().area.height > 4);
     helper.handle_event(key(KeyCode::Char('m')));
     assert!(helper.header_card.is_none());
     draw(&mut helper);
@@ -2087,7 +2087,6 @@ fn text_areas_follow_a_half_scrolled_case() {
     let work = root.join("problems");
     std::fs::create_dir_all(&work).unwrap();
     let mut helper = judged_helper(work, &fs_ops);
-    helper.dir_terminal.cur_dir = PathBuf::from("/cp");
     for tc in &mut helper.tc_list.testcases {
         tc.collapsed = false;
     }
@@ -2457,7 +2456,7 @@ fn screens_render_at_the_floor_and_wide() {
                 // `d` turns the header's row into the console.
                 let start = if label == "directory" { "❯ " } else { "zch" };
                 assert!(
-                    (1..4).any(|y| row_text(&terminal, y).contains(start)),
+                    row_text(&terminal, 1).contains(start),
                     "{label}: header\n{screen}"
                 );
             }

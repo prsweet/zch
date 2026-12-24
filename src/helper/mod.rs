@@ -148,8 +148,8 @@ pub struct Helper {
     text_regions: Vec<Rect>,
     /// The header, and the problem name and folder in it, as drawn last.
     header_area: Rect,
-    header_text: Vec<Rect>,
-    /// The card with both in full, while the pointer is on them.
+    header_text: Vec<(HeaderItem, Rect)>,
+    /// The card with one of them in full, while the pointer is on it.
     header_card: Option<HeaderCard>,
 }
 

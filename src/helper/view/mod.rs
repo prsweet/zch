@@ -229,13 +229,11 @@ impl Helper {
         }
         self.motion.progress_at = now;
 
-        let split = self.header_is_split(area);
-        let header_height = header_rows(self.dir_terminal.input_height())
-            + if split { chrome::SPLIT_ROWS } else { 0 };
+        let header_height = header_rows(self.dir_terminal.input_height());
         let submission_rows = self.submissions.len().min(SUBMISSION_VIEWPORT) as u16;
         let layout = regions(area, header_height, submission_rows);
 
-        self.draw_header(frame, layout.header, split, now);
+        self.draw_header(frame, layout.header, now);
         self.draw_rule(frame, layout.rule, now);
         self.draw_footer_rule(frame, layout.footer_rule);
         self.draw_submissions(frame, layout.submissions, now);
