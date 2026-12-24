@@ -668,8 +668,8 @@ fn submit_waits_for_confirmation() {
     assert!(screen.contains("Codeforces · E"), "{screen}");
     assert!(screen.contains("not run yet · 2 cases"), "{screen}");
     assert!(
-        row_text(&terminal, 39).contains("[Enter] submit"),
-        "the hint row says how to confirm"
+        screen.contains("[Cancel esc]  [Submit ⏎]"),
+        "the buttons say how to answer:\n{screen}"
     );
 
     helper.handle_event(key(KeyCode::Char('x')));
@@ -2462,8 +2462,8 @@ fn screens_render_at_the_floor_and_wide() {
             }
             let console = row_text(&terminal, height - 1);
             assert!(
-                console.contains("[Ctrl-H] help") || console.contains("[Esc] close"),
-                "{label} {width}x{height}: help (or the way out of it) in the console: {console}"
+                console.contains("[help]") || screen.contains("[close esc]"),
+                "{label} {width}x{height}: help, or the way out of it: {screen}"
             );
         }
     };
@@ -2531,7 +2531,7 @@ fn option_h_opens_help_for_the_mode_you_are_in() {
     let screen = screen_text(&terminal);
     assert!(screen.contains("Keys · edit"), "{screen}");
     assert!(
-        screen.contains("[Esc]") && screen.contains("save"),
+        screen.contains("Esc") && screen.contains("save"),
         "{screen}"
     );
     assert!(
@@ -2739,4 +2739,284 @@ fn the_changelog_opens_once_after_an_upgrade_but_not_on_a_fresh_install() {
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&existing);
+}
+
+fn mouse(kind: MouseEventKind, position: Position) -> Event {
+    Event::Mouse(MouseEvent {
+        kind,
+        column: position.x,
+        row: position.y,
+        modifiers: KeyModifiers::NONE,
+    })
+}
+
+/// Presses and releases the left button on the first `text` on screen.
+fn click(
+    helper: &mut Helper,
+    terminal: &Terminal<TestBackend>,
+    text: &str,
+) -> Option<PassingCommand> {
+    let screen = screen_text(terminal);
+    let position = (0..terminal.backend().buffer().area.height)
+        .find_map(|y| {
+            let row = row_text(terminal, y);
+            let x = row[..row.find(text)?].chars().count() as u16;
+            Some(Position::new(x + 1, y))
+        })
+        .unwrap_or_else(|| panic!("no {text}:\n{screen}"));
+    let left = MouseButton::Left;
+    helper.handle_event(mouse(MouseEventKind::Down(left), position));
+    helper.handle_event(mouse(MouseEventKind::Up(left), position))
+}
+
+/// Every sheet rises from the console and leaves the header alone. One that
+/// asks has its two buttons at the bottom right, any other `Esc` at the top
+/// right; both answer to the mouse alone, and no other key is on screen but
+/// the one for help.
+/// `ZCH_DUMP=1 cargo test every_sheet -- --nocapture` prints them.
+#[test]
+fn every_sheet_can_be_answered_with_the_mouse() {
+    let root = temp_root("sheets");
+    let work = root.join("problems");
+    let press = |helper: &mut Helper, keys: &[KeyCode]| {
+        for code in keys {
+            helper.handle_event(key(*code));
+        }
+    };
+    let enter = KeyCode::Enter;
+    // What opens it, and the buttons it asks with.
+    type Sheet<'a> = (&'a str, &'a [KeyCode], Option<(&'a str, &'a str)>);
+    let sheets: [Sheet; 9] = [
+        ("Config", &[KeyCode::Char('c')], None),
+        ("Messages", &[KeyCode::Char('m')], None),
+        ("What's new", &[KeyCode::Char('n')], None),
+        ("Keys · normal", &[], None),
+        (
+            "Delete case 2",
+            &[KeyCode::Char('x'), enter],
+            Some(("Cancel", "Delete")),
+        ),
+        ("Submit", &[KeyCode::Char('s')], Some(("Cancel", "Submit"))),
+        (
+            "Original samples",
+            &[KeyCode::Char('o')],
+            Some(("Keep mine", "Replace")),
+        ),
+        (
+            "Quit?",
+            &[KeyCode::Char('q')],
+            Some(("Stay", "Quit anyway")),
+        ),
+        (
+            "Remove round912/",
+            &[KeyCode::Char('d')],
+            Some(("Cancel", "Remove")),
+        ),
+    ];
+    for (title, keys, buttons) in sheets {
+        for (width, height) in [(crate::components::splash::MIN_WIDTH, 21), (100, 30)] {
+            let folder = work.join("round912");
+            let open = || {
+                // From scratch: the last one may have deleted something.
+                let _ = std::fs::remove_dir_all(&root);
+                let fs_ops = FsOps::with_root(root.clone());
+                std::fs::create_dir_all(&folder).unwrap();
+                let mut helper = judged_helper(work.clone(), &fs_ops);
+                let problem = helper.active_problem.as_mut().unwrap();
+                problem.original = Some(problem.test_cases[..1].to_vec());
+                press(&mut helper, keys);
+                match title {
+                    "Remove round912/" => {
+                        type_text(&mut helper, "rm -r round912");
+                        press(&mut helper, &[enter]);
+                    }
+                    "Keys · normal" => helper.show_help = true,
+                    _ => {}
+                }
+                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                (helper, terminal)
+            };
+            let (mut helper, terminal) = open();
+            dump_screen(&terminal);
+            let screen = screen_text(&terminal);
+            let top = (0..height)
+                .find(|y| row_text(&terminal, *y).trim_start().starts_with(title))
+                .unwrap_or_else(|| panic!("{title}:\n{screen}"));
+            assert!(top >= 4, "{title} covers the header:\n{screen}");
+            assert!(row_text(&terminal, top - 1).starts_with('▔'), "{screen}");
+            assert_eq!(row_text(&terminal, height - 2).trim(), "", "{screen}");
+            let console = row_text(&terminal, height - 1);
+            let help = usize::from(title != "Keys · normal");
+            assert_eq!(console.matches('[').count(), help, "{console}");
+
+            let title_row = row_text(&terminal, top);
+            let Some((cancel, action)) = buttons else {
+                assert!(title_row.trim_end().ends_with("[close esc]"), "{title_row}");
+                click(&mut helper, &terminal, "[close esc]");
+                assert!(helper.open_sheet().is_none(), "{title} closes");
+                continue;
+            };
+            assert_eq!(title_row.trim(), title);
+            let row = row_text(&terminal, height - 3);
+            let wanted = format!("[{cancel} esc]  [{action} ⏎]");
+            assert!(row.trim_end().ends_with(&wanted), "{row}");
+
+            click(&mut helper, &terminal, &format!("[{cancel} esc]"));
+            assert!(helper.open_sheet().is_none(), "{title} is cancelled");
+            assert_eq!(helper.tc_list.testcases.len(), 3);
+            assert!(folder.exists());
+
+            let (mut helper, terminal) = open();
+            let sent = click(&mut helper, &terminal, &format!("[{action} ⏎]"));
+            assert!(
+                helper.open_sheet().is_none() || title == "Quit?",
+                "{title} is answered"
+            );
+            match title {
+                "Delete case 2" => assert_eq!(helper.tc_list.testcases.len(), 2),
+                "Original samples" => assert_eq!(helper.tc_list.testcases.len(), 1),
+                "Remove round912/" => assert!(!folder.exists()),
+                "Quit?" => assert!(matches!(sent, Some(ToHelper(HelperCommand::Quit)))),
+                _ => assert!(matches!(sent, Some(ToSubmitter(_)))),
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A button is pressed by letting go on it: sliding off is a way out, and
+/// what lies under a sheet cannot be pressed.
+#[test]
+fn a_press_that_slides_off_its_button_does_nothing() {
+    let root = temp_root("slide");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    let mut helper = judged_helper(work, &fs_ops);
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    terminal.draw(|f| helper.draw(f)).unwrap();
+
+    // The hints on the console are buttons too.
+    click(&mut helper, &terminal, "[delete]");
+    assert!(matches!(helper.input_mode, InputMode::DeleteSelect));
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    click(&mut helper, &terminal, "[confirm ⏎]");
+    assert!(matches!(helper.input_mode, InputMode::ConfirmDelete));
+    terminal.draw(|f| helper.draw(f)).unwrap();
+
+    let row = row_text(&terminal, 27);
+    let x = row[..row.find("[Delete ⏎]").unwrap()].chars().count() as u16;
+    let left = MouseButton::Left;
+    let (on, off) = (Position::new(x, 27), Position::new(5, 5));
+    helper.handle_event(mouse(MouseEventKind::Down(left), on));
+    helper.handle_event(mouse(MouseEventKind::Drag(left), off));
+    helper.handle_event(mouse(MouseEventKind::Up(left), off));
+    assert!(matches!(helper.input_mode, InputMode::ConfirmDelete));
+    assert_eq!(helper.tc_list.testcases.len(), 3);
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The whole config with the mouse: arrows, fields, a flag added and one
+/// removed.
+#[test]
+fn the_config_works_with_the_mouse() {
+    let root = temp_root("config-mouse");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    for (width, height) in [(crate::components::splash::MIN_WIDTH, 21), (100, 30)] {
+        let before = UserConfig {
+            extra_flags: vec!["-O2".to_string()],
+            ..Default::default()
+        };
+        assert!(fs_ops.save_config(&before));
+        let mut helper = judged_helper(work.clone(), &fs_ops);
+        helper.handle_event(key(KeyCode::Char('c')));
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let mut step = |helper: &mut Helper, text: &str| {
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            click(helper, &terminal, text);
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            dump_screen(&terminal);
+            screen_text(&terminal)
+        };
+
+        step(&mut helper, "add a flag");
+        type_text(&mut helper, "-Wall");
+        let screen = step(&mut helper, "[Add ⏎]");
+        assert!(screen.contains("-Wall"), "{screen}");
+
+        // × asks; Cancel goes back to the list, not to picking a flag. The
+        // small screen shows one flag at a time, the one added last.
+        let listed = |screen: &str, flag: &str| screen.contains(&format!("  {flag} "));
+        let (gone, kept) = if listed(&screen, "-O2") {
+            ("-O2", "-Wall")
+        } else {
+            ("-Wall", "-O2")
+        };
+        let screen = step(&mut helper, "[×]");
+        assert!(screen.contains("[Cancel esc]  [Remove ⏎]"), "{screen}");
+        assert!(!screen.contains("[close esc]"), "one way out: {screen}");
+        let screen = step(&mut helper, "[Cancel esc]");
+        assert!(listed(&screen, gone), "{screen}");
+        assert!(screen.contains("[close esc]"), "{screen}");
+        step(&mut helper, "[×]");
+        let screen = step(&mut helper, "[Remove ⏎]");
+        assert!(!listed(&screen, gone), "{screen}");
+
+        // Each language has its own flags, so there and back.
+        let screen = step(&mut helper, " ›");
+        assert!(screen.contains("‹ Python 3 ›"), "{screen}");
+        assert!(!listed(&screen, kept), "{screen}");
+        let screen = step(&mut helper, "‹ ");
+        assert!(screen.contains("‹ C++ ›"), "{screen}");
+        step(&mut helper, "[close esc]");
+        assert!(matches!(helper.input_mode, InputMode::Normal));
+        let (saved, _) = fs_ops.load_config();
+        assert_eq!(saved.extra_flags, [kept]);
+        assert_eq!(saved.language, before.language);
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The footer has names, not keys: buttons where a letter is a command, and
+/// only the way out where it is text. Every key is in the help.
+#[test]
+fn the_footer_names_actions_and_the_help_names_keys() {
+    let root = temp_root("footer-names");
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    let mut helper = judged_helper(work, &FsOps::with_root(root.clone()));
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    let normal = row_text(&terminal, 29);
+    assert!(normal.contains("[run]  [submit]  [edit]"), "{normal}");
+    assert!(normal.trim_end().ends_with("[help]"), "{normal}");
+
+    for (open, exit) in [('e', "Esc to save"), ('d', "Esc to close")] {
+        helper.handle_event(key(KeyCode::Char(open)));
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        let typing = row_text(&terminal, 29);
+        assert!(
+            typing.trim_end().ends_with(&format!("[{exit}]  [help]")),
+            "{typing}"
+        );
+        assert_eq!(typing.matches('[').count(), 2, "{typing}");
+        click(&mut helper, &terminal, &format!("[{exit}]"));
+        assert!(matches!(helper.input_mode, InputMode::Normal));
+    }
+
+    helper.show_help = true;
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    let help = screen_text(&terminal);
+    for (name, _) in helper.mode_keys() {
+        assert!(help.contains(&format!("  {name} ")), "{name}: {help}");
+    }
+    assert!(help.contains("Ctrl-H"), "{help}");
+
+    let _ = std::fs::remove_dir_all(&root);
 }

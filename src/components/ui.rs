@@ -1,17 +1,18 @@
 //! Shared visual language.
 //!
 //! The canvas is pure black, like the editor beside it. Structure comes from
-//! whitespace first, a single hairline where two regions meet, and one quiet
-//! bar over a sheet — never boxes inside boxes. Text carries
+//! whitespace first, and a single hairline where two regions meet, a sheet
+//! included — never boxes inside boxes. Text carries
 //! three weights: `text` for what you read, `muted` for labels, `faint` for
 //! metadata. Colour marks exceptions (a verdict, the focus), not structure.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use ratatui::{
     Frame,
     buffer::Buffer,
-    layout::{Alignment, Constraint, Layout, Margin, Position, Rect},
+    crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
+    layout::{Alignment, Position, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Clear, Paragraph, Widget},
@@ -99,10 +100,9 @@ pub fn row_buf(buf: &mut Buffer, area: Rect, left: Line<'static>, right: Line<'s
     }
 }
 
-/// A keycap. Square brackets read in every font and keep the console bar
-/// compact without relying on colour alone.
+/// The name of a key, as the help lists it. Brackets are for buttons.
 pub fn key(key: &str) -> Span<'static> {
-    Span::styled(format!("[{key}]"), Style::new().fg(theme::accent()).bold())
+    Span::styled(key.to_string(), Style::new().fg(theme::accent()).bold())
 }
 
 /// Truncates to `max` display cells, keeping the start.
@@ -197,66 +197,216 @@ pub fn dim(frame: &mut Frame, area: Rect) {
     }
 }
 
-/// A centred sheet, like an open scroll: a sheet of card colour hung from
-/// a thick bar, the title under it, then the padded body. No other edges.
-/// `opened` is the open transition in `[0, 1]`: the bar and title fade up
-/// out of the black so a dialog arrives instead of popping.
+/// Rows a sheet takes around its body: the rule, the title, a blank row
+/// under it and one under the body.
+const SHEET_ROWS: u16 = 4;
+/// Rows the buttons of an asking sheet add: their own and the blank one
+/// that keeps them apart from the body.
+const BUTTON_ROWS: u16 = 2;
+
+/// A sheet: it rises from the console over the full width of `area`, the
+/// screen between the header and the console, `body_rows` tall if there is
+/// room. It wears the footer's colour under a rule. What it does not cover
+/// steps back.
+///
+/// This one is for reading and settings, so all it has is a way out, where a
+/// window has it: a button at the top right that says what `Esc` does here
+/// (`esc`, left out when empty). A sheet that asks something is an [`ask_sheet`].
+///
+/// `opened` is the open transition in `[0, 1]`: the rule and title fade up
+/// so a sheet arrives instead of popping.
 pub fn sheet(
     frame: &mut Frame,
     area: Rect,
     title: &str,
-    width: u16,
-    height: u16,
+    tone: theme::Rgb,
+    esc: &str,
+    body_rows: u16,
     opened: f32,
 ) -> Rect {
-    sheet_with(frame, area, title, theme::p().accent, width, height, opened)
+    let height = body_rows + SHEET_ROWS;
+    let sheet = sheet_frame(frame, area, title, tone, height, opened);
+    let title_row = sheet_row(sheet, 1);
+    if !esc.is_empty() && button_width(KeyCode::Esc, esc) < title_row.width {
+        button(frame, title_row, KeyCode::Esc, esc, None);
+    }
+    Rect {
+        height: sheet.height.saturating_sub(SHEET_ROWS),
+        ..sheet_row(sheet, 3)
+    }
 }
 
-/// [`sheet`] with a bar tone, for destructive dialogs.
-pub fn sheet_with(
+/// What an [`ask_sheet`] asks: its colour, and its two buttons.
+pub struct Ask<'a> {
+    pub title: &'a str,
+    pub tone: theme::Rgb,
+    /// The button that leaves things as they are: `Esc`.
+    pub cancel: &'a str,
+    /// The button that goes ahead: `Enter`.
+    pub action: &'a str,
+}
+
+/// A [`sheet`] with a question, answered by two buttons at the bottom right,
+/// the one that goes ahead last.
+pub fn ask_sheet(frame: &mut Frame, area: Rect, ask: &Ask, body_rows: u16, opened: f32) -> Rect {
+    let height = body_rows + SHEET_ROWS + BUTTON_ROWS;
+    let sheet = sheet_frame(frame, area, ask.title, ask.tone, height, opened);
+    ask_buttons(frame, sheet_row(sheet, sheet.height.saturating_sub(2)), ask);
+    Rect {
+        height: sheet.height.saturating_sub(SHEET_ROWS + BUTTON_ROWS),
+        ..sheet_row(sheet, 3)
+    }
+}
+
+/// The two buttons of `ask` at the right end of `row`.
+pub fn ask_buttons(frame: &mut Frame, row: Rect, ask: &Ask) {
+    let action = button(frame, row, KeyCode::Enter, ask.action, Some(ask.tone));
+    let rest = Rect {
+        width: action.x.saturating_sub(row.x + BUTTON_GAP),
+        ..row
+    };
+    button(frame, rest, KeyCode::Esc, ask.cancel, None);
+}
+
+/// The cells between two buttons.
+pub const BUTTON_GAP: u16 = 2;
+
+/// A button at the right end of `row` that presses `code`. Returns where it
+/// is.
+pub fn button(
+    frame: &mut Frame,
+    row: Rect,
+    code: KeyCode,
+    label: &str,
+    tone: Option<theme::Rgb>,
+) -> Rect {
+    let width = button_width(code, label).min(row.width);
+    let area = Rect {
+        x: row.right() - width,
+        width,
+        height: 1,
+        ..row
+    };
+    button_at(frame, area, code.into(), label, tone);
+    area
+}
+
+/// How wide the button that presses `code` is.
+pub fn button_width(code: KeyCode, label: &str) -> u16 {
+    let hint = key_hint(code, label);
+    let gap = usize::from(!hint.is_empty());
+    (Span::raw(label).width() + gap + Span::raw(hint).width() + 2) as u16
+}
+
+/// The key a button names after its label; a letter is marked in the label
+/// instead. Esc has a symbol too, but few people know it and some fonts
+/// lack it.
+fn key_hint(code: KeyCode, label: &str) -> &'static str {
+    match code {
+        KeyCode::Enter => "⏎",
+        KeyCode::Tab => "tab",
+        KeyCode::Esc if !label.contains("Esc") => "esc",
+        _ => "",
+    }
+}
+
+/// `[label key]`: every button is quiet text, in `tone` when it is the main
+/// one, and gets a ground only under the pointer. Its key is dimmer than
+/// the label, or marked in it when it is part of it.
+pub fn button_at(
+    frame: &mut Frame,
+    area: Rect,
+    press: KeyEvent,
+    label: &str,
+    tone: Option<theme::Rgb>,
+) {
+    let lit = hovered(area);
+    let p = theme::p();
+    let accent = Style::new().fg(theme::accent()).bold();
+    // The brackets, the label, a letter marked in it, and the key after it.
+    let (brackets, style, mark, hint_style) = match (tone, lit) {
+        (Some(tone), true) => {
+            let style = Style::new().fg(theme::bg()).bg(theme::paint(tone)).bold();
+            (style, style, style, style.fg(theme::blend(p.bg, tone, 0.3)))
+        }
+        (Some(tone), false) => {
+            let style = Style::new().fg(theme::paint(tone)).bold();
+            let dim = Style::new().fg(theme::blend(tone, p.surface, 0.4));
+            (style, style, style, dim)
+        }
+        (None, true) => {
+            let style = Style::new().fg(theme::text()).bg(hover());
+            (style, style, accent.bg(hover()), style.fg(theme::muted()))
+        }
+        (None, false) => {
+            let faint = Style::new().fg(theme::faint());
+            (faint, Style::new().fg(theme::muted()), accent, faint)
+        }
+    };
+    let marked = match press.code {
+        KeyCode::Char(letter) if press.modifiers.is_empty() => {
+            label.find(letter).map(|at| at..at + letter.len_utf8())
+        }
+        KeyCode::Esc => label.find("Esc").map(|at| at..at + 3),
+        _ => None,
+    }
+    .unwrap_or(label.len()..label.len());
+    let (before, after) = (&label[..marked.start], &label[marked.end..]);
+    let mut hint = key_hint(press.code, label).to_string();
+    if !hint.is_empty() {
+        hint.insert(0, ' ');
+    }
+    // Over whatever is there, such as a long title.
+    frame.render_widget(Clear, area);
+    fill(frame, area, theme::surface());
+    let line = Line::from(vec![
+        Span::styled("[", brackets),
+        Span::styled(before.to_string(), style),
+        Span::styled(label[marked].to_string(), mark),
+        Span::styled(after.to_string(), style),
+        Span::styled(hint, hint_style),
+        Span::styled("]", brackets),
+    ]);
+    frame.render_widget(line, area);
+    press_area(area, press);
+}
+
+/// The ground of what is under the pointer: a soft neutral grey.
+pub fn hover() -> Color {
+    let p = theme::p();
+    theme::blend(p.surface, p.text, 0.16)
+}
+
+/// Draws the empty sheet with its title and returns all of it.
+fn sheet_frame(
     frame: &mut Frame,
     area: Rect,
     title: &str,
-    bar: theme::Rgb,
-    width: u16,
+    tone: theme::Rgb,
     height: u16,
     opened: f32,
 ) -> Rect {
     dim(frame, area);
-    let width = width
-        .min(area.width.saturating_sub(4))
-        .max(20.min(area.width));
-    let height = height
-        .min(area.height.saturating_sub(2))
-        .max(5.min(area.height));
-    // Slightly above centre reads as "in front", not "sinking".
-    let free = area.height.saturating_sub(height);
-    let popup = Rect {
-        x: area.x + area.width.saturating_sub(width) / 2,
-        y: area.y + free * 2 / 5,
-        width,
+    let height = height.min(area.height);
+    let sheet = Rect {
+        y: area.bottom() - height,
         height,
+        ..area
     };
-    frame.render_widget(Clear, popup);
     let p = theme::p();
+    frame.render_widget(Clear, sheet);
     frame.render_widget(
-        Block::default().style(Style::new().bg(theme::card()).fg(theme::text())),
-        popup,
+        Block::new().style(Style::new().bg(theme::surface()).fg(theme::text())),
+        sheet,
     );
-    // The bar: the upper half of the first row, the card showing under it.
-    let buf = frame.buffer_mut();
-    for x in popup.left()..popup.right() {
-        buf[(x, popup.y)]
-            .set_symbol("▀")
-            .set_fg(theme::paint(theme::mix(p.card, bar, opened)));
-    }
-    let [_, title_row, _, body] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Fill(1),
-    ])
-    .areas(popup.inner(Margin::new(SHEET_PAD, 0)));
+    frame.render_widget(
+        Span::styled(
+            TOP_RULE.repeat(sheet.width as usize),
+            Style::new().fg(theme::blend(p.border, tone, opened)),
+        ),
+        Rect { height: 1, ..sheet },
+    );
+    let title_row = sheet_row(sheet, 1);
     frame.render_widget(
         Span::styled(
             truncate(title, title_row.width as usize),
@@ -266,15 +416,81 @@ pub fn sheet_with(
         ),
         title_row,
     );
-    // A blank row under the body, like the one under the title.
-    Rect {
-        height: body.height.saturating_sub(1),
-        ..body
-    }
+    sheet
 }
 
-/// Space left and right of a sheet's title and body.
-const SHEET_PAD: u16 = 3;
+/// A row of a sheet, inside the page gutter.
+fn sheet_row(sheet: Rect, offset: u16) -> Rect {
+    Rect {
+        x: sheet.x + GUTTER,
+        y: sheet.y + offset,
+        width: sheet.width.saturating_sub(GUTTER * 2),
+        height: 1,
+    }
+    .intersection(sheet)
+}
+
+// A click on anything that shows a key presses that key, so the mouse and
+// the keyboard can never do different things. Rebuilt every frame, like the
+// cut text above.
+thread_local! {
+    static PRESS_AREAS: RefCell<Vec<(Rect, KeyEvent)>> = const { RefCell::new(Vec::new()) };
+    static POINTER: Cell<Option<Position>> = const { Cell::new(None) };
+}
+
+/// Forget last frame's buttons: call before drawing, and again before a
+/// sheet so nothing under it can be pressed.
+pub fn clear_press_areas() {
+    PRESS_AREAS.with(|areas| areas.borrow_mut().clear());
+}
+
+/// A click on `area` presses `key`.
+pub fn press_area(area: Rect, key: impl Into<KeyEvent>) {
+    PRESS_AREAS.with(|areas| areas.borrow_mut().push((area, key.into())));
+}
+
+/// The key a click at `position` presses.
+pub fn press_at(position: Position) -> Option<KeyEvent> {
+    PRESS_AREAS.with(|areas| {
+        let areas = areas.borrow();
+        let hit = areas.iter().rev().find(|(area, _)| area.contains(position));
+        hit.map(|(_, key)| *key)
+    })
+}
+
+pub fn set_pointer(position: Position) {
+    POINTER.set(Some(position));
+}
+
+/// Whether the pointer, where it was last seen, is on `area`.
+pub fn hovered(area: Rect) -> bool {
+    POINTER.get().is_some_and(|pointer| area.contains(pointer))
+}
+
+/// The key a hint such as `Esc`, `r`, `Ctrl-H` or `Tab/⇧Tab` (its first)
+/// stands for; `None` for one that is a direction, like `↑↓`.
+pub fn hinted_key(hint: &str) -> Option<KeyEvent> {
+    let first = hint.split('/').next().unwrap_or(hint);
+    if let Some(letter) = first.strip_prefix("Ctrl-") {
+        let letter = letter.chars().next()?.to_ascii_lowercase();
+        return Some(KeyEvent::new(KeyCode::Char(letter), KeyModifiers::CONTROL));
+    }
+    let code = match first {
+        "Esc" => KeyCode::Esc,
+        "Enter" => KeyCode::Enter,
+        "Tab" => KeyCode::Tab,
+        "PgUp" => KeyCode::PageUp,
+        _ => {
+            let mut letters = first.chars();
+            let letter = letters.next().filter(char::is_ascii_alphanumeric)?;
+            if letters.next().is_some() {
+                return None;
+            }
+            KeyCode::Char(letter)
+        }
+    };
+    Some(code.into())
+}
 
 /// A label/value row in a sheet: `label` muted in a fixed column.
 pub fn field(label: &str, label_width: usize, value: Vec<Span<'static>>) -> Line<'static> {

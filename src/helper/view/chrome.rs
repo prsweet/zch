@@ -369,10 +369,12 @@ impl Helper {
         let prefix: usize = left.iter().map(Span::width).sum();
         let room = (row.width as usize).saturating_sub(prefix + ui::GUTTER as usize);
 
-        // 1. Help, or the way out of it.
-        let anchor = fit_keys(&[self.console_anchor()], room);
+        // 1. Help, and the way out of typing.
+        let anchor = self.console_anchor();
+        let anchor = fit_keys(&anchor, room);
+        let anchor_width = keys_width(anchor);
         // 2. The message, up to whatever the help key leaves.
-        let message_room = room.saturating_sub(anchor.width() + 2);
+        let message_room = room.saturating_sub(anchor_width + 2);
         let (message, elapsed) = self.status.line(message_room, self.motion.epoch, now);
         let mut message_width = message.width();
         // The text is the span after the glyph; when it was cut, the whole
@@ -401,17 +403,26 @@ impl Helper {
         }
         // 3. The other keys, in what is left.
         let keys_room = message_room.saturating_sub(message_width + 3);
-        let mut right = fit_keys(&self.console_keys(), keys_room).spans;
-        if !right.is_empty() {
-            right.push(Span::raw("  "));
-        }
-        right.extend(anchor.spans);
+        let keys = self.console_keys();
+        let mut shown = fit_keys(&keys, keys_room).to_vec();
+        shown.extend(anchor);
 
+        let right = keys_width(&shown) as u16;
         let inner = Rect {
             width: row.width.saturating_sub(ui::GUTTER),
             ..row
         };
-        ui::row(frame, inner, Line::from(left), Line::from(right));
+        let left_area = Rect {
+            width: inner.width.saturating_sub(right),
+            ..inner
+        };
+        let keys_area = Rect {
+            x: left_area.right(),
+            width: inner.width - left_area.width,
+            ..inner
+        };
+        frame.render_widget(Line::from(left), left_area);
+        draw_keys(frame, keys_area, &shown);
         self.text_regions.push(Rect {
             x: row.x + prefix as u16,
             width: message_width as u16,
@@ -462,22 +473,37 @@ impl Helper {
         }
     }
 
-    /// The key the console never drops: help, or Esc while help is open.
-    fn console_anchor(&self) -> (&'static str, &'static str) {
-        if self.show_help {
-            ("Esc", "close")
-        } else {
-            (HELP_KEY, "help")
-        }
+    /// The buttons the console never drops: the way out of a mode where
+    /// letters are text, and help unless it is open.
+    fn console_anchor(&self) -> Vec<(&'static str, &'static str)> {
+        let exit = self.typing_exit().map(|label| ("Esc", label));
+        let help = (!self.show_help).then_some((HELP_KEY, "help"));
+        exit.into_iter().chain(help).collect()
     }
 
-    /// The keys of what is on screen now, most used first. Help is not in
-    /// the list: the console always shows it on its own.
+    /// The buttons for what is on screen now, most used first. Help is not
+    /// in the list: the console always shows it on its own. A sheet has its
+    /// own buttons, while typing there is only [`Self::typing_exit`], and
+    /// the keys that move around are in the help.
     pub(in crate::helper) fn console_keys(&self) -> Vec<(&'static str, &'static str)> {
-        if self.show_help {
-            Vec::new()
-        } else {
-            self.mode_keys()
+        if self.open_sheet().is_some() || self.typing_exit().is_some() {
+            return Vec::new();
+        }
+        let mut keys = self.mode_keys();
+        keys.retain(|(key, _)| ui::hinted_key(key).is_some());
+        keys
+    }
+
+    /// How to leave a mode where letters are text.
+    fn typing_exit(&self) -> Option<&'static str> {
+        if self.open_sheet().is_some() {
+            return None;
+        }
+        match self.input_mode {
+            InputMode::Editing => Some("Esc to save"),
+            InputMode::Directory => Some("Esc to close"),
+            InputMode::Session => Some("Esc to go back"),
+            _ => None,
         }
     }
 
@@ -578,28 +604,40 @@ fn inset(row: Rect) -> Rect {
     }
 }
 
-/// `[r] run  [s] submit`, cut to `width`: keys drop from the right, and
-/// when not even one fits the line is empty.
-pub(in crate::helper) fn fit_keys(pairs: &[(&str, &str)], width: usize) -> Line<'static> {
-    let mut spans = Vec::new();
-    let mut used = 0;
+fn button_width(key: &str, label: &str) -> u16 {
+    ui::hinted_key(key).map_or(0, |key| ui::button_width(key.code, label))
+}
+
+/// The cells `pairs` take as a row of buttons.
+fn keys_width(pairs: &[(&str, &str)]) -> usize {
+    let buttons = pairs.iter().map(|(key, label)| button_width(key, label));
+    let gaps = pairs.len().saturating_sub(1) * ui::BUTTON_GAP as usize;
+    buttons.map(usize::from).sum::<usize>() + gaps
+}
+
+/// The keys that fit in `width`: they drop from the right, and there may be
+/// none left.
+fn fit_keys<'a, 'b>(pairs: &'a [(&'b str, &'b str)], width: usize) -> &'a [(&'b str, &'b str)] {
+    let fits = |count: &usize| keys_width(&pairs[..*count]) <= width;
+    let count = (0..=pairs.len()).rev().find(fits).unwrap_or(0);
+    &pairs[..count]
+}
+
+/// `[run]  [submit]`, each pressing its key.
+fn draw_keys(frame: &mut Frame, row: Rect, pairs: &[(&str, &str)]) {
+    let mut x = row.x;
     for (key, label) in pairs {
-        let gap = if spans.is_empty() { 0 } else { 2 };
-        let cell = [
-            ui::key(key),
-            Span::styled(format!(" {label}"), Style::new().fg(theme::muted())),
-        ];
-        let cell_width: usize = cell.iter().map(Span::width).sum();
-        if used + gap + cell_width > width {
-            break;
+        let area = Rect {
+            x,
+            width: button_width(key, label),
+            ..row
         }
-        if gap > 0 {
-            spans.push(Span::raw("  "));
+        .intersection(row);
+        if let Some(press) = ui::hinted_key(key) {
+            ui::button_at(frame, area, press, label, None);
         }
-        spans.extend(cell);
-        used += gap + cell_width;
+        x += area.width + ui::BUTTON_GAP;
     }
-    Line::from(spans)
 }
 
 /// The header's wordmark: `zch` on a pill tinted with the theme's signature
@@ -631,11 +669,11 @@ mod tests {
     #[test]
     fn keys_drop_from_the_right_and_can_vanish() {
         let pairs = [("r", "run"), ("s", "submit"), ("e", "edit")];
-        assert_eq!(
-            fit_keys(&pairs, 200).to_string(),
-            "[r] run  [s] submit  [e] edit"
-        );
-        assert_eq!(fit_keys(&pairs, 20).to_string(), "[r] run  [s] submit");
-        assert_eq!(fit_keys(&pairs, 6).to_string(), "");
+        // "[run]  [submit]"
+        assert_eq!(fit_keys(&pairs, 200), pairs);
+        assert_eq!(keys_width(&pairs[..2]), 15);
+        assert_eq!(fit_keys(&pairs, 15), &pairs[..2]);
+        assert_eq!(fit_keys(&pairs, 14), &pairs[..1]);
+        assert!(fit_keys(&pairs, 4).is_empty());
     }
 }

@@ -130,7 +130,7 @@ And these keys to `~/.config/zed/keymap.json`:
 
 After you move or rename a problems folder, run `zch sync` in it to link the files with your saved cases again.
 
-The bottom line always shows the keys for the mode you are in. Editing, interactive sessions, mouse support and the limits on large output are covered in [docs/usage.md](docs/usage.md).
+The bottom line has a button for each action, and `[help]` (`Ctrl-H`) lists the keys for the mode you are in. Editing, interactive sessions, mouse support and the limits on large output are covered in [docs/usage.md](docs/usage.md).
 
 ## Configuration
 

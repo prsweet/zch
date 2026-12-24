@@ -218,9 +218,15 @@ impl Helper {
         area: Rect,
         opened: f32,
     ) -> Rect {
-        let width = (area.width * 8 / 10).clamp(46, 84).min(area.width);
-        let height = area.height.saturating_sub(4).clamp(8, 32).min(area.height);
-        let body = ui::sheet(frame, area, "What's new", width, height, opened);
+        let body = ui::sheet(
+            frame,
+            area,
+            "What's new",
+            theme::p().accent,
+            "close",
+            28,
+            opened,
+        );
         if body.height == 0 || body.width < 8 {
             return Rect::default();
         }

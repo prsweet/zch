@@ -211,6 +211,7 @@ impl Helper {
         let area = frame.area();
         ui::canvas(frame, area);
         ui::clear_reveals();
+        ui::clear_press_areas();
         self.text_regions.clear();
 
         if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
@@ -248,23 +249,30 @@ impl Helper {
         }
         let opened = self.motion.sheet(sheet, now);
         if sheet.is_some() {
-            // Only the sheet's own cut text answers a double-click.
+            // Only the sheet's own cut text and buttons answer the mouse.
             ui::clear_reveals();
+            ui::clear_press_areas();
         }
+        // A sheet rises from the console, up to the header at most.
+        let stage = Rect {
+            y: layout.rule.y,
+            height: layout.console.y - layout.rule.y,
+            ..area
+        };
         let sheet_text = match sheet {
-            Some(Sheet::Pane) => self.draw_pane_dialog(frame, area, opened),
-            Some(Sheet::Help) => self.draw_help(frame, area, opened),
-            Some(Sheet::Changelog) => self.draw_changelog(frame, area, opened),
-            Some(Sheet::Log) => self.draw_log(frame, area, opened, now),
+            Some(Sheet::Pane) => self.draw_pane_dialog(frame, stage, opened),
+            Some(Sheet::Help) => self.draw_help(frame, stage, opened),
+            Some(Sheet::Changelog) => self.draw_changelog(frame, stage, opened),
+            Some(Sheet::Log) => self.draw_log(frame, stage, opened, now),
             Some(Sheet::Config) => {
-                self.config_menu.draw(frame, area, opened);
+                self.config_menu.draw(frame, stage, opened);
                 Rect::default()
             }
-            Some(Sheet::Submit) => self.draw_submit_sheet(frame, area, opened),
-            Some(Sheet::Delete) => self.draw_delete_sheet(frame, area, opened),
-            Some(Sheet::Revert) => self.draw_revert_sheet(frame, area, opened),
-            Some(Sheet::Remove) => self.draw_remove_sheet(frame, area, opened),
-            Some(Sheet::Quit) => self.draw_quit_sheet(frame, area, opened),
+            Some(Sheet::Submit) => self.draw_submit_sheet(frame, stage, opened),
+            Some(Sheet::Delete) => self.draw_delete_sheet(frame, stage, opened),
+            Some(Sheet::Revert) => self.draw_revert_sheet(frame, stage, opened),
+            Some(Sheet::Remove) => self.draw_remove_sheet(frame, stage, opened),
+            Some(Sheet::Quit) => self.draw_quit_sheet(frame, stage, opened),
             None => Rect::default(),
         };
         self.text_regions.push(sheet_text);

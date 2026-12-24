@@ -4,7 +4,7 @@ Back to the [README](../README.md).
 
 ## Keys
 
-The bottom line of the screen always shows the keys for the mode you are in, and `Ctrl-H` opens them as a sheet.
+The bottom line of the screen has a button for each action, and `Ctrl-H` or a click on `[help]` lists the keys for the mode you are in.
 
 | Key | Action |
 | --- | --- |
@@ -54,6 +54,7 @@ Cases are saved per folder and file name, so two files named `A.cpp` in differen
 ## Mouse
 
 - **Rest the pointer** on the folder or the problem name in the header, or click it, to see it in full. Click the card to copy it; the folder is copied as a full path. zch does not need keyboard focus for this, as long as the terminal reports mouse movement to it.
+- **Click a button** in the footer or on a dialog, or a line in the help. Dialogs need nothing but the mouse: a question has its buttons at the bottom right, the others close at the top right, and in the config you click a field, an arrow, or the `×` of a flag to remove it. Every click has a key that does the same, except removing a flag.
 - **Double-click** anything shown cut short to read it whole: a case box whose content does not fit, a capped output, a config error, a console message, a submission or a file listing. Text that already fits opens nothing.
 - In that viewer, scroll with the wheel, `↑` / `↓`, `←` / `→` and `PgUp` / `PgDn`, or drag either scrollbar. `Esc` closes it.
 - **Drag** across text inside a panel to select it; releasing copies it to the clipboard.

@@ -24,14 +24,6 @@ use crate::{
 /// the selection.
 const FLAG_ROWS: usize = 6;
 
-/// Where the flag list is in the `x`-deletion flow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DeleteStage {
-    Off,
-    Select,
-    Confirm,
-}
-
 pub struct ConfigMenu {
     pub language: Language,
     pub flags: Vec<String>,
@@ -45,12 +37,25 @@ pub struct ConfigMenu {
     flags_area: ratatui::layout::Rect,
     flags_scrollbar_area: ratatui::layout::Rect,
     flags_scroll_drag: Option<ScrollbarDrag>,
-    delete_stage: DeleteStage,
+    /// Asking whether to remove the flag at `flag_cursor`.
+    confirming: bool,
+    /// What a click does where, as drawn last; later ones are on top.
+    clicks: Vec<(Rect, Click)>,
     pub theme: ThemeName,
     /// The editor command, one line.
     editor: TextArea<'static>,
     /// The config the menu was opened with.
     base: UserConfig,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Click {
+    /// Go to a field.
+    Field(usize),
+    /// Go to a field and press an arrow on it.
+    Step(usize, KeyCode),
+    /// Ask about removing a flag.
+    Remove(usize),
 }
 
 /// Fields in Tab order: language, compile flags, theme, editor.
@@ -80,7 +85,8 @@ impl ConfigMenu {
             flags_area: ratatui::layout::Rect::default(),
             flags_scrollbar_area: ratatui::layout::Rect::default(),
             flags_scroll_drag: None,
-            delete_stage: DeleteStage::Off,
+            confirming: false,
+            clicks: Vec::new(),
             theme: config.theme,
             editor,
             base: config.clone(),
@@ -134,7 +140,7 @@ impl ConfigMenu {
         self.manual_scroll = false;
         self.draft = TextArea::default();
         self.error = None;
-        self.delete_stage = DeleteStage::Off;
+        self.confirming = false;
     }
 
     /// The visible rows of the flags list. Falls back to the designed height
@@ -162,20 +168,6 @@ impl ConfigMenu {
         );
     }
 
-    fn move_flag_cursor(&mut self, backwards: bool) {
-        if self.flags.is_empty() {
-            return;
-        }
-        // A normal list stops at the ends instead of wrapping.
-        self.flag_cursor = if backwards {
-            self.flag_cursor.saturating_sub(1)
-        } else {
-            (self.flag_cursor + 1).min(self.flags.len() - 1)
-        };
-        self.manual_scroll = false;
-        self.ensure_flag_visible_with(self.flag_viewport());
-    }
-
     /// A flag that takes a value owns the bare tag right after it; deleting
     /// either one removes the pair, never a dangling flag.
     fn flag_delete_range(&self, index: usize) -> (usize, usize) {
@@ -196,14 +188,14 @@ impl ConfigMenu {
 
     fn remove_selected_flag(&mut self) {
         if self.flags.is_empty() {
-            self.delete_stage = DeleteStage::Off;
+            self.confirming = false;
             return;
         }
         let index = self.flag_cursor.min(self.flags.len() - 1);
         let (start, end) = self.flag_delete_range(index);
         self.flags.drain(start..end);
         self.flag_cursor = start.min(self.flags.len().saturating_sub(1));
-        self.delete_stage = DeleteStage::Off;
+        self.confirming = false;
         self.error = None;
         self.manual_scroll = false;
         self.ensure_flag_visible_with(self.flag_viewport());
@@ -211,30 +203,23 @@ impl ConfigMenu {
 
     /// The keys the console bar shows while the config menu owns the input.
     pub fn key_hints(&self) -> &'static [(&'static str, &'static str)] {
-        match self.delete_stage {
-            DeleteStage::Select => &[("Tab", "select"), ("Enter", "confirm"), ("Esc", "cancel")],
-            DeleteStage::Confirm => &[("Enter", "delete"), ("Esc", "back")],
-            DeleteStage::Off if self.active_field == 0 => {
-                &[("←→", "language"), ("Tab", "field"), ("Esc", "close")]
-            }
-            DeleteStage::Off if self.active_field == THEME_FIELD => {
-                &[("←→", "theme"), ("Tab", "field"), ("Esc", "close")]
-            }
-            DeleteStage::Off if self.active_field == EDITOR_FIELD => {
-                &[("type", "command"), ("Tab", "field"), ("Esc", "close")]
-            }
-            DeleteStage::Off => &[
-                ("Enter", "add"),
-                ("x", "delete"),
-                ("Tab", "field"),
-                ("Esc", "close"),
-            ],
+        const REMOVE: (&str, &str) = ("×", "click to remove a flag");
+        const FIELD: (&str, &str) = ("Tab", "field");
+        const CLOSE: (&str, &str) = ("Esc", "close");
+        if self.confirming {
+            return &[("Enter", "remove"), ("Esc", "cancel")];
+        }
+        match self.active_field {
+            0 => &[("←→", "language"), FIELD, REMOVE, CLOSE],
+            THEME_FIELD => &[("←→", "theme"), FIELD, REMOVE, CLOSE],
+            EDITOR_FIELD => &[("type", "command"), FIELD, REMOVE, CLOSE],
+            _ => &[("Enter", "add"), FIELD, REMOVE, CLOSE],
         }
     }
 
     /// ```text
-    /// ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-    ///    Config
+    /// ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+    ///    Config                   [close esc]
     ///
     ///    language        ‹ C++ ›
     ///
@@ -251,9 +236,18 @@ impl ConfigMenu {
     ///    submits as Codeforces language 89
     /// ```
     pub fn draw(&mut self, frame: &mut Frame, area: Rect, opened: f32) {
-        let height = (4 + 12 + FLAG_ROWS as u16).min(area.height.saturating_sub(2));
-        let width = (area.width * 7 / 10).clamp(46, 72);
-        let body = ui::sheet(frame, area, "Config", width, height, opened);
+        // While it asks about a flag, the answers are the buttons there.
+        let esc = if self.confirming { "" } else { "close" };
+        self.clicks.clear();
+        let body = ui::sheet(
+            frame,
+            area,
+            "Config",
+            theme::p().warning,
+            esc,
+            12 + FLAG_ROWS as u16,
+            opened,
+        );
         if body.height < 3 || body.width < 24 {
             return;
         }
@@ -295,18 +289,7 @@ impl ConfigMenu {
         if lang_active {
             rail(frame, y, 1, theme::accent());
         }
-        let value = if lang_active {
-            Line::from(vec![
-                Span::styled("‹ ", Style::new().fg(theme::faint())),
-                Span::styled(self.language.label(), Style::new().fg(theme::text()).bold()),
-                Span::styled(" ›", Style::new().fg(theme::faint())),
-            ])
-        } else {
-            Line::from(Span::styled(
-                self.language.label(),
-                Style::new().fg(theme::text()),
-            ))
-        };
+        self.clicks.push((inner(y), Click::Field(0)));
         frame.render_widget(
             Paragraph::new(Line::from(vec![Span::styled(
                 format!("{:<16}", "language"),
@@ -319,13 +302,13 @@ impl ConfigMenu {
             width: body.width.saturating_sub(18),
             ..inner(y)
         };
-        frame.render_widget(Paragraph::new(value), value_area);
+        self.stepper(frame, value_area, 0, self.language.label());
         y += 2;
 
         // Flags: label, list, add row.
         let flags_active = self.active_field == 1;
-        let deleting = self.delete_stage != DeleteStage::Off;
-        let flags_color = if deleting {
+        let confirming = self.confirming;
+        let flags_color = if confirming {
             theme::error()
         } else {
             theme::accent()
@@ -333,9 +316,8 @@ impl ConfigMenu {
         if flags_active {
             rail(frame, y, 2 + list_height as u16, flags_color);
         }
-        let count = match (self.delete_stage, self.flags.len()) {
-            (DeleteStage::Select, _) => "pick a flag to remove".to_string(),
-            (DeleteStage::Confirm, _) => "remove it?".to_string(),
+        let count = match (confirming, self.flags.len()) {
+            (true, _) => "remove it?".to_string(),
             (_, 0) => String::new(),
             (_, 1) => "1 flag".to_string(),
             (_, n) => format!("{n} flags"),
@@ -345,11 +327,11 @@ impl ConfigMenu {
             inner(y),
             Line::from(Span::styled(
                 "compile flags",
-                label(flags_active || deleting, flags_color),
+                label(flags_active || confirming, flags_color),
             )),
             Line::from(Span::styled(
                 count,
-                Style::new().fg(if deleting {
+                Style::new().fg(if confirming {
                     theme::error()
                 } else {
                     theme::faint()
@@ -365,6 +347,15 @@ impl ConfigMenu {
             height: list_height as u16,
         };
         self.flags_area = list_area;
+        self.clicks.push((
+            Rect {
+                y: y - 1,
+                height: list_area.height + 2,
+                ..list_area
+            }
+            .intersection(body),
+            Click::Field(1),
+        ));
         self.flags_scrollbar_area = Rect::default();
         if list_height > 0 {
             if self.flags.is_empty() {
@@ -383,22 +374,17 @@ impl ConfigMenu {
                 let width = list_area.width.saturating_sub(u16::from(needs_scrollbar));
                 let rows = Rect { width, ..list_area };
                 let end = (self.flag_scroll + list_height).min(self.flags.len());
-                let mut lines: Vec<Line> = Vec::new();
                 for index in self.flag_scroll..end {
                     let selected = index == self.flag_cursor;
-                    let (marker, style) = match (self.delete_stage, selected) {
-                        (DeleteStage::Confirm, true) => {
-                            ("✗ ", Style::new().fg(theme::error()).bold())
-                        }
-                        (DeleteStage::Select, true) => {
-                            ("› ", Style::new().fg(theme::error()).bold())
-                        }
-                        _ => ("  ", Style::new().fg(theme::text())),
+                    let (marker, style) = if confirming && selected {
+                        ("✗ ", Style::new().fg(theme::error()).bold())
+                    } else {
+                        ("  ", Style::new().fg(theme::text()))
                     };
                     // A value that belongs to the flag above reads as its argument.
                     let value = !self.flags[index].starts_with('-');
                     let indent = if value { "    " } else { "" };
-                    lines.push(Line::from(vec![
+                    let line = Line::from(vec![
                         Span::styled(marker, style),
                         Span::raw(indent),
                         Span::styled(
@@ -409,9 +395,29 @@ impl ConfigMenu {
                                 style
                             },
                         ),
-                    ]));
+                    ]);
+                    let row = Rect {
+                        y: rows.y + (index - self.flag_scroll) as u16,
+                        height: 1,
+                        ..rows
+                    };
+                    // The way to remove it.
+                    let cross = Rect {
+                        x: row.right().saturating_sub(3),
+                        width: 3.min(row.width),
+                        ..row
+                    };
+                    ui::row(frame, row, line, Line::default());
+                    if !confirming {
+                        let style = if ui::hovered(cross) {
+                            Style::new().fg(theme::bg()).bg(theme::error()).bold()
+                        } else {
+                            Style::new().fg(theme::error())
+                        };
+                        frame.render_widget(Span::styled("[×]", style), cross);
+                        self.clicks.push((cross, Click::Remove(index)));
+                    }
                 }
-                frame.render_widget(Paragraph::new(lines), rows);
 
                 if needs_scrollbar {
                     let scrollbar_area = Rect {
@@ -436,8 +442,16 @@ impl ConfigMenu {
         }
         y = y.saturating_add(list_area.height);
 
-        if y < body.bottom() {
-            let typing = flags_active && !deleting;
+        if y < body.bottom() && confirming {
+            let ask = ui::Ask {
+                title: "",
+                tone: theme::p().error,
+                cancel: "Cancel",
+                action: "Remove",
+            };
+            ui::ask_buttons(frame, inner(y), &ask);
+        } else if y < body.bottom() {
+            let typing = flags_active && !confirming;
             frame.render_widget(
                 Paragraph::new(Span::styled(
                     format!("{} ", icons::PROMPT),
@@ -452,9 +466,15 @@ impl ConfigMenu {
                     ..inner(y)
                 },
             );
+            // Clear of the button that adds what is typed.
+            let add = if typing && !self.draft.is_empty() {
+                9
+            } else {
+                0
+            };
             let text_area = Rect {
                 x: body.x + 4,
-                width: body.width.saturating_sub(4),
+                width: body.width.saturating_sub(4 + add),
                 ..inner(y)
             };
             self.draft.set_style(Style::new().fg(theme::text()));
@@ -470,6 +490,10 @@ impl ConfigMenu {
                 Style::new()
             });
             frame.render_widget(&self.draft, text_area);
+            if typing && !self.draft.is_empty() {
+                let accent = Some(theme::p().accent);
+                ui::button(frame, inner(y), KeyCode::Enter, "Add", accent);
+            }
         }
         // A rejected draft says why right under it, where it cannot be
         // clipped off a short sheet.
@@ -512,20 +536,15 @@ impl ConfigMenu {
                 )),
                 inner(y),
             );
-            let mut value = if theme_active {
-                vec![
-                    Span::styled("‹ ", Style::new().fg(theme::faint())),
-                    Span::styled(self.theme.label(), Style::new().fg(theme::text()).bold()),
-                    Span::styled(" ›", Style::new().fg(theme::faint())),
-                ]
-            } else {
-                vec![Span::styled(
-                    self.theme.label(),
-                    Style::new().fg(theme::text()),
-                )]
+            self.clicks.push((inner(y), Click::Field(THEME_FIELD)));
+            let value_area = Rect {
+                x: body.x + 18,
+                width: body.width.saturating_sub(18),
+                ..inner(y)
             };
+            let end = self.stepper(frame, value_area, THEME_FIELD, self.theme.label());
             // A swatch of the theme's own colours.
-            value.push(Span::raw("   "));
+            let mut swatch = vec![Span::raw("   ")];
             let palette = theme::p();
             for rgb in [
                 palette.accent,
@@ -534,14 +553,14 @@ impl ConfigMenu {
                 palette.warning,
                 palette.purple,
             ] {
-                value.push(Span::styled("●", Style::new().fg(theme::paint(rgb))));
+                swatch.push(Span::styled("●", Style::new().fg(theme::paint(rgb))));
             }
             frame.render_widget(
-                Paragraph::new(Line::from(value)),
+                Line::from(swatch),
                 Rect {
-                    x: body.x + 18,
-                    width: body.width.saturating_sub(18),
-                    ..inner(y)
+                    x: end,
+                    width: value_area.right().saturating_sub(end),
+                    ..value_area
                 },
             );
         }
@@ -550,6 +569,12 @@ impl ConfigMenu {
         // The editor command: what opens a new problem's file.
         if y < body.bottom() {
             let editor_active = self.active_field == EDITOR_FIELD;
+            let editor = Rect {
+                height: 2,
+                ..inner(y)
+            };
+            self.clicks
+                .push((editor.intersection(body), Click::Field(EDITOR_FIELD)));
             if editor_active {
                 rail(frame, y, 2, theme::accent());
             }
@@ -623,7 +648,59 @@ impl ConfigMenu {
         }
     }
 
-    /// Mouse wheel and scrollbar dragging. Returns true when the event was
+    fn click(&mut self, click: Click) {
+        match click {
+            // The question comes first.
+            _ if self.confirming => {}
+            Click::Field(field) => {
+                self.active_field = field;
+                self.error = None;
+            }
+            Click::Step(field, arrow) => {
+                self.active_field = field;
+                self.error = None;
+                self.handle_key(Event::Key(arrow.into()));
+            }
+            Click::Remove(index) => {
+                self.active_field = 1;
+                self.error = None;
+                self.flag_cursor = index;
+                self.confirming = true;
+            }
+        }
+    }
+
+    /// `‹ value ›`: a click on an arrow steps that way, on the value forward.
+    fn stepper(&mut self, frame: &mut Frame, area: Rect, field: usize, value: &str) -> u16 {
+        let active = self.active_field == field;
+        let mut x = area.x;
+        for (text, arrow) in [
+            ("‹ ", KeyCode::Left),
+            (value, KeyCode::Right),
+            (" ›", KeyCode::Right),
+        ] {
+            let part = Rect {
+                x,
+                width: Span::raw(text).width() as u16,
+                ..area
+            }
+            .intersection(area);
+            let style = if text == value {
+                let style = Style::new().fg(theme::text());
+                if active { style.bold() } else { style }
+            } else if ui::hovered(part) {
+                Style::new().fg(theme::accent()).bold()
+            } else {
+                Style::new().fg(theme::faint())
+            };
+            frame.render_widget(Span::styled(text, style), part);
+            self.clicks.push((part, Click::Step(field, arrow)));
+            x += part.width;
+        }
+        x
+    }
+
+    /// Clicks on the fields, the wheel and scrollbar dragging. Returns true when the event was
     /// consumed so the caller does not pass it to the test-case list.
     pub fn handle_mouse(&mut self, mouse: &MouseEvent) -> bool {
         let position = Position::new(mouse.column, mouse.row);
@@ -634,6 +711,16 @@ impl ConfigMenu {
             && !self.flags_scrollbar_area.contains(position)
         {
             self.flags_scroll_drag = None;
+        }
+        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left))
+            && !self.flags_scrollbar_area.contains(position)
+        {
+            let mut clicks = self.clicks.iter().rev();
+            let hit = clicks.find(|(area, _)| area.contains(position));
+            if let Some((_, click)) = hit.copied() {
+                self.click(click);
+                return true;
+            }
         }
         if self.flags_scrollbar_area.contains(position) {
             match mouse.kind {
@@ -706,34 +793,14 @@ impl ConfigMenu {
     pub fn handle_key(&mut self, event: Event) -> bool {
         let Event::Key(key) = event else { return false };
 
-        // The `x` deletion flow owns every key while it is open, exactly like
-        // the test-case delete mode: select, confirm, and only then delete.
-        match self.delete_stage {
-            DeleteStage::Select => {
-                match key.code {
-                    KeyCode::BackTab => self.move_flag_cursor(true),
-                    KeyCode::Tab => {
-                        let backwards = key.modifiers.contains(KeyModifiers::SHIFT);
-                        self.move_flag_cursor(backwards);
-                    }
-                    KeyCode::Enter => self.delete_stage = DeleteStage::Confirm,
-                    KeyCode::Esc => {
-                        self.delete_stage = DeleteStage::Off;
-                        self.error = None;
-                    }
-                    _ => {}
-                }
-                return false;
+        // The question about a flag owns every key while it is open.
+        if self.confirming {
+            match key.code {
+                KeyCode::Enter => self.remove_selected_flag(),
+                KeyCode::Esc | KeyCode::Backspace => self.confirming = false,
+                _ => {}
             }
-            DeleteStage::Confirm => {
-                match key.code {
-                    KeyCode::Enter => self.remove_selected_flag(),
-                    KeyCode::Esc | KeyCode::Backspace => self.delete_stage = DeleteStage::Select,
-                    _ => {}
-                }
-                return false;
-            }
-            DeleteStage::Off => {}
+            return false;
         }
 
         match key.code {
@@ -756,17 +823,6 @@ impl ConfigMenu {
             KeyCode::Right if self.active_field == THEME_FIELD => {
                 self.theme = self.theme.next();
                 theme::set(self.theme);
-            }
-            KeyCode::Char('x')
-                if self.draft.is_empty()
-                    && !self.flags.is_empty()
-                    && self.active_field != EDITOR_FIELD =>
-            {
-                self.flag_cursor = self.flag_cursor.min(self.flags.len() - 1);
-                self.manual_scroll = false;
-                self.ensure_flag_visible_with(self.flag_viewport());
-                self.delete_stage = DeleteStage::Select;
-                self.error = None;
             }
             KeyCode::Enter if self.active_field == 1 => {
                 self.commit_draft();
@@ -982,7 +1038,7 @@ mod tests {
 
         type_text(&mut menu, "x");
         assert_eq!(menu.editor_text(), "suzurix", "x types an x");
-        assert_eq!(menu.delete_stage, DeleteStage::Off);
+        assert!(!menu.confirming);
 
         for _ in 0..20 {
             menu.handle_key(key(KeyCode::Backspace));
@@ -1147,75 +1203,40 @@ mod tests {
     }
 
     #[test]
-    fn x_selects_and_deletes_a_flag_with_confirmation() {
+    fn only_the_cross_removes_a_flag_after_asking() {
         let mut menu = menu_with(&["-O2", "-Wall", "-std=c++20"]);
-        assert_eq!(menu.flag_cursor, 2, "the newest flag starts selected");
+        // No key starts it, in any field.
+        for _ in 0..FIELDS {
+            menu.handle_key(key(KeyCode::Char('x')));
+            assert!(!menu.confirming);
+            menu.handle_key(key(KeyCode::Tab));
+        }
+        assert!(menu.key_hints().iter().all(|(key, _)| *key != "x"));
 
-        menu.handle_key(key(KeyCode::Up));
-        assert_eq!(
-            menu.flag_cursor, 2,
-            "arrows do not move the flag focus before x"
-        );
-
+        menu.click(Click::Remove(1));
+        assert!(menu.confirming);
         menu.handle_key(key(KeyCode::Char('x')));
-        assert!(matches!(menu.delete_stage, DeleteStage::Select));
-
-        menu.handle_key(key(KeyCode::BackTab));
-        assert_eq!(menu.flag_cursor, 1);
-        menu.handle_key(key(KeyCode::Enter));
-        assert!(matches!(menu.delete_stage, DeleteStage::Confirm));
-        assert_eq!(menu.flags.len(), 3, "confirmation must not delete yet");
-
-        // Only Enter deletes; x is just the way into the flow.
-        menu.handle_key(key(KeyCode::Char('x')));
-        assert!(matches!(menu.delete_stage, DeleteStage::Confirm));
-        assert_eq!(menu.flags.len(), 3);
-
-        // Esc steps back to selection, Esc again cancels entirely.
+        menu.click(Click::Remove(0));
+        assert_eq!((menu.confirming, menu.flag_cursor), (true, 1));
         menu.handle_key(key(KeyCode::Esc));
-        assert!(matches!(menu.delete_stage, DeleteStage::Select));
-        menu.handle_key(key(KeyCode::Esc));
-        assert!(matches!(menu.delete_stage, DeleteStage::Off));
-        assert_eq!(menu.flags.len(), 3, "cancelling deletes nothing");
+        assert!(!menu.confirming);
+        assert_eq!(menu.flags.len(), 3, "cancelling removes nothing");
 
-        menu.flag_cursor = 0;
-        menu.handle_key(key(KeyCode::Char('x')));
+        menu.click(Click::Remove(1));
         menu.handle_key(key(KeyCode::Enter));
-        menu.handle_key(key(KeyCode::Enter));
-        assert_eq!(menu.flags, ["-Wall", "-std=c++20"]);
-        assert!(matches!(menu.delete_stage, DeleteStage::Off));
+        assert_eq!(menu.flags, ["-O2", "-std=c++20"]);
+        assert!(!menu.confirming);
     }
 
     #[test]
-    fn deleting_a_value_flag_removes_its_value_too() {
-        let mut menu = menu_with(&["-O2", "-include-pch", "/tmp/stdc++.h.pch"]);
-        assert_eq!(menu.flag_cursor, 2);
-
-        // Selecting the bare value deletes the flag that owns it.
-        menu.handle_key(key(KeyCode::Char('x')));
-        assert_eq!(menu.flag_cursor, 2);
-        menu.handle_key(key(KeyCode::Enter));
-        menu.handle_key(key(KeyCode::Enter));
-        assert_eq!(menu.flags, ["-O2"]);
-
-        // Selecting the flag deletes its value along with it.
-        let mut menu = menu_with(&["-include-pch", "/tmp/stdc++.h.pch", "-O2"]);
-        menu.flag_cursor = 0;
-        menu.handle_key(key(KeyCode::Char('x')));
-        menu.handle_key(key(KeyCode::Enter));
-        menu.handle_key(key(KeyCode::Enter));
-        assert_eq!(menu.flags, ["-O2"]);
-    }
-
-    #[test]
-    fn x_is_a_character_while_typing_a_tag() {
-        let mut menu = menu_with(&["-O2"]);
-        menu.handle_key(key(KeyCode::Tab));
-        type_text(&mut menu, "-Px");
-
-        assert!(matches!(menu.delete_stage, DeleteStage::Off));
-        assert_eq!(menu.draft.lines().join(""), "-Px");
-        assert_eq!(menu.flags, ["-O2"]);
+    fn removing_a_flag_removes_its_value_too() {
+        // From the value or from the flag.
+        for index in [1, 2] {
+            let mut menu = menu_with(&["-O2", "-include-pch", "/tmp/stdc++.h.pch"]);
+            menu.click(Click::Remove(index));
+            menu.handle_key(key(KeyCode::Enter));
+            assert_eq!(menu.flags, ["-O2"]);
+        }
     }
 
     #[test]
@@ -1234,16 +1255,8 @@ mod tests {
         assert!(!initial.contains("-DOPT0"));
         assert_eq!(menu.flags_area.height as usize, FLAG_ROWS);
 
-        menu.handle_key(key(KeyCode::Char('x')));
-        let deleting = screen(&mut menu, 100, 30);
-        assert!(deleting.contains("-DOPT9"));
-        assert!(deleting.contains('›'));
-
-        // Walking back nine times reaches the first flag and scrolls it in.
-        for _ in 0..9 {
-            menu.handle_key(key(KeyCode::BackTab));
-        }
-        assert_eq!(menu.flag_cursor, 0);
+        menu.set_flag_scroll(0);
+        menu.manual_scroll = true;
         let top = screen(&mut menu, 100, 30);
         assert!(top.contains("-DOPT0"));
         assert!(!top.contains("-DOPT9"));
@@ -1331,17 +1344,6 @@ mod tests {
             few.flags_area.y, many.flags_area.y,
             "adding flags must not resize or move the sheet"
         );
-
-        // Selection stops at the last tag instead of wrapping to the top.
-        many.handle_key(key(KeyCode::Char('x')));
-        for _ in 0..20 {
-            many.handle_key(key(KeyCode::Tab));
-        }
-        assert_eq!(many.flag_cursor, many.flags.len() - 1);
-        for _ in 0..20 {
-            many.handle_key(key(KeyCode::BackTab));
-        }
-        assert_eq!(many.flag_cursor, 0);
     }
 
     #[test]

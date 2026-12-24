@@ -19,7 +19,7 @@ zch adds no flags of its own. Type a flag and press `Enter` to add it:
 
 - A flag must start with `-`. Duplicates and unknown standards such as `-std=c++1000` are refused, with the reason shown under the field.
 - A value that belongs to a flag, such as the path after `-include-pch`, becomes its own tag right after it.
-- `x` starts deleting: `Tab` / `Shift+Tab` choose a tag, `Enter` confirms, `Enter` again deletes. Deleting either half of an `-include-pch` pair removes both.
+- Click the `×` beside a flag to remove it; `Enter` or the button confirms. This is the one thing that needs a mouse: without one, edit `flags_by_language` in `~/.zch/config.json`. Removing either half of an `-include-pch` pair removes both.
 - Each language keeps its own list, so switching the language switches the flags with it.
 
 ## config.json

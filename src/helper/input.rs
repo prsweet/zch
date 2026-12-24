@@ -1,6 +1,7 @@
 //! Keyboard and mouse: every event comes through `handle_event`.
 
 use super::*;
+use crate::components::ui;
 
 impl Helper {
     pub fn handle_event(&mut self, event: Event) -> Option<PassingCommand> {
@@ -10,6 +11,33 @@ impl Helper {
             && key.kind != KeyEventKind::Press
         {
             return None;
+        }
+        if let Event::Mouse(mouse) = &event {
+            let position = Position::new(mouse.column, mouse.row);
+            ui::set_pointer(position);
+            match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left) => {
+                    self.pressed = ui::press_at(position);
+                    if self.pressed.is_some() {
+                        self.text_selection = None;
+                        return None;
+                    }
+                }
+                MouseEventKind::Drag(MouseButton::Left) if self.pressed.is_some() => return None,
+                // Pressed on release, and only on the same button: sliding
+                // off it is a way out.
+                MouseEventKind::Up(MouseButton::Left) => {
+                    if let Some(key) = self.pressed.take() {
+                        if ui::press_at(position) != Some(key) {
+                            return None;
+                        }
+                        // Help lists the keys of what is under it.
+                        self.show_help &= key.code == KeyCode::Esc;
+                        return self.handle_event(Event::Key(key));
+                    }
+                }
+                _ => {}
+            }
         }
         match &event {
             Event::Mouse(mouse) => {

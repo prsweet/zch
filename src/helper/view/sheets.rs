@@ -7,25 +7,21 @@ impl Helper {
     /// mode's name, so the sheet never lists keys that do nothing here.
     pub(in crate::helper) fn draw_help(&self, frame: &mut Frame, area: Rect, opened: f32) -> Rect {
         let (mode, _) = self.mode_name();
-        let keys = self.mode_keys();
+        let mut keys = self.mode_keys();
+        // Its key is on no button, so it is written here.
+        keys.push((super::chrome::HELP_KEY, "this help"));
         let key_width = keys
             .iter()
             .map(|(key, _)| ui::key(key).width())
             .max()
             .unwrap_or(0);
-        let label_width = keys
-            .iter()
-            .map(|(_, label)| label.chars().count())
-            .max()
-            .unwrap_or(0);
-        let width = (key_width + label_width + 9).max(30) as u16;
-        let height = keys.len() as u16 + 4;
         let body = ui::sheet(
             frame,
             area,
             &format!("Keys · {}", mode.to_lowercase()),
-            width,
-            height,
+            theme::p().accent,
+            "close",
+            keys.len() as u16,
             opened,
         );
 
@@ -37,10 +33,20 @@ impl Helper {
                 Line::from(vec![
                     cap,
                     Span::raw(" ".repeat(pad)),
-                    Span::styled(label.to_string(), Style::new().fg(theme::text())),
+                    Span::styled((*label).to_string(), Style::new().fg(theme::text())),
                 ])
             })
             .collect();
+        // The rows work as a menu too.
+        for (row, (key, _)) in body.rows().zip(&keys) {
+            let own = [super::chrome::HELP_KEY, "Esc"].contains(key);
+            if let Some(key) = ui::hinted_key(key).filter(|_| !own) {
+                if ui::hovered(row) {
+                    ui::fill(frame, row, ui::hover());
+                }
+                ui::press_area(row, key);
+            }
+        }
         frame.render_widget(Paragraph::new(lines), body);
         body
     }
@@ -53,9 +59,15 @@ impl Helper {
         now: Instant,
     ) -> Rect {
         let count = self.status.log().len();
-        let height = (count.max(1) as u16 + 4).min(area.height.saturating_sub(4));
-        let width = (area.width * 8 / 10).min(96);
-        let body = ui::sheet(frame, area, "Messages", width, height, opened);
+        let body = ui::sheet(
+            frame,
+            area,
+            "Messages",
+            theme::p().accent,
+            "close",
+            count.max(1) as u16,
+            opened,
+        );
         if count == 0 {
             frame.render_widget(
                 Paragraph::new(Span::styled(
@@ -120,7 +132,13 @@ impl Helper {
             return Rect::default();
         };
         let info = &pending.info;
-        let body = ui::sheet(frame, area, "Submit", 68, 14, opened);
+        let ask = ui::Ask {
+            title: "Submit",
+            tone: theme::p().purple,
+            cancel: "Cancel",
+            action: "Submit",
+        };
+        let body = ui::ask_sheet(frame, area, &ask, 9, opened);
         let width = body.width.saturating_sub(12) as usize;
         // Each field sits on its own row of the body: a cut value is a
         // double-click away there.
@@ -238,15 +256,13 @@ impl Helper {
         let Some(tc) = self.tc_list.testcases.get(index) else {
             return Rect::default();
         };
-        let body = ui::sheet_with(
-            frame,
-            area,
-            &format!("Delete case {}", index + 1),
-            theme::p().error,
-            56,
-            9,
-            opened,
-        );
+        let ask = ui::Ask {
+            title: &format!("Delete case {}", index + 1),
+            tone: theme::p().error,
+            cancel: "Cancel",
+            action: "Delete",
+        };
+        let body = ui::ask_sheet(frame, area, &ask, 4, opened);
         let width = body.width.saturating_sub(10) as usize;
         let preview = |row: u16, label: &str, text: String| -> Vec<Span<'static>> {
             let mut lines = text.lines();
@@ -319,15 +335,13 @@ impl Helper {
                 if cases == 1 { "" } else { "s" }
             ),
         };
-        let body = ui::sheet_with(
-            frame,
-            area,
-            "Original samples",
-            theme::p().warning,
-            60,
-            7,
-            opened,
-        );
+        let ask = ui::Ask {
+            title: "Original samples",
+            tone: theme::p().warning,
+            cancel: "Keep mine",
+            action: "Replace",
+        };
+        let body = ui::ask_sheet(frame, area, &ask, 2, opened);
         let lines = vec![
             Line::from(vec![
                 Span::styled("! ", Style::new().fg(theme::warning()).bold()),
@@ -343,7 +357,7 @@ impl Helper {
     }
 
     /// `rm` on a folder: what goes, how much is inside, and that it is for
-    /// good. The keys are on the console beneath.
+    /// good.
     pub(in crate::helper) fn draw_remove_sheet(
         &self,
         frame: &mut Frame,
@@ -360,15 +374,13 @@ impl Helper {
             _ => format!("Remove {} items", targets.len()),
         };
         let rows = targets.len().min(SHOWN) + usize::from(targets.len() > SHOWN);
-        let body = ui::sheet_with(
-            frame,
-            area,
-            &title,
-            theme::p().error,
-            56,
-            7 + rows as u16,
-            opened,
-        );
+        let ask = ui::Ask {
+            title: &title,
+            tone: theme::p().error,
+            cancel: "Cancel",
+            action: "Remove",
+        };
+        let body = ui::ask_sheet(frame, area, &ask, 2 + rows as u16, opened);
         let width = body.width as usize;
         let mut lines: Vec<Line> = targets
             .iter()
@@ -430,7 +442,13 @@ impl Helper {
         opened: f32,
     ) -> Rect {
         let pending = self.submissions.iter().filter(|s| !s.done()).count();
-        let body = ui::sheet_with(frame, area, "Quit?", theme::p().warning, 56, 7, opened);
+        let ask = ui::Ask {
+            title: "Quit?",
+            tone: theme::p().warning,
+            cancel: "Stay",
+            action: "Quit anyway",
+        };
+        let body = ui::ask_sheet(frame, area, &ask, 2, opened);
         let lines = vec![
             Line::from(vec![
                 Span::styled("! ", Style::new().fg(theme::warning()).bold()),
@@ -443,7 +461,7 @@ impl Helper {
                 ),
             ]),
             Line::from(Span::styled(
-                "quitting loses the verdict here; Safari keeps the page",
+                "zch loses the verdict; Safari keeps the page",
                 Style::new().fg(theme::muted()),
             )),
         ];
@@ -466,9 +484,16 @@ impl Helper {
             return Rect::default();
         };
 
-        let width = area.width.saturating_sub(8).max(20).min(area.width);
-        let height = area.height.saturating_sub(4).max(8).min(area.height);
-        let body = ui::sheet(frame, area, &dialog.title, width, height, opened);
+        // As tall as it can be: this is for reading.
+        let body = ui::sheet(
+            frame,
+            area,
+            &dialog.title,
+            theme::p().accent,
+            "close",
+            area.height,
+            opened,
+        );
         if body.height == 0 || body.width == 0 {
             return Rect::default();
         }
