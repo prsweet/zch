@@ -25,7 +25,7 @@ zch adds no flags of its own. Type a flag and press `Enter` to add it:
 
 ### Compact
 
-Compact closes up the header and footer, so more cases fit in a small split. The cases themselves look the same, with a blank row above and below them.
+Compact puts the header on one line, with the folder next to `zch` and the problem on the right, and closes up the footer, so more cases fit in a small split. `d` turns that line into the directory console. The cases themselves look the same, with a blank row above and below them.
 
 ## config.json
 

@@ -18,33 +18,78 @@ impl Helper {
     /// The header block: the app bar and, under it, the folder new problems
     /// are saved to (the directory console when `d` is open). Both rows sit
     /// on the raised surface with the same 2-cell inset, so they read as one
-    /// band rather than two bars and a rule.
+    /// band rather than two bars and a rule. Compact, the two share one row.
     pub(in crate::helper) fn draw_header(&mut self, frame: &mut Frame, area: Rect, now: Instant) {
         ui::fill(frame, area, theme::surface());
-        let spacing = frame_spacing();
-        let app_bar = Rect {
-            y: area.y + spacing.header_pad,
+        let area = inset(area);
+        let app_bar_rows = frame_spacing().app_bar_rows;
+        let top = Rect {
+            y: area.y + HEADER_PAD,
             height: 1,
             ..area
         };
-        self.draw_app_bar(frame, inset(app_bar), now);
+        // The folder row and, below it, the output of the last command.
         let path = Rect {
-            y: app_bar.bottom() + spacing.header_gap,
-            height: area.height.saturating_sub(spacing.header_rows(0)),
+            y: top.y + app_bar_rows,
+            height: area.height.saturating_sub(header_rows(0)),
             ..area
         };
+        let path_row = Rect { height: 1, ..path };
         let directory = self.input_mode == InputMode::Directory;
-        self.dir_terminal.draw_input(frame, path, directory, now);
-        self.text_regions.push(inset(app_bar));
-        self.text_regions.push(inset(path));
+        if app_bar_rows > 0 {
+            self.draw_app_bar(frame, top, now);
+            self.dir_terminal.draw_path(frame, path_row, directory, now);
+            self.text_regions.push(top);
+        } else if directory {
+            self.dir_terminal.draw_path(frame, path_row, true, now);
+        } else {
+            self.draw_one_line_header(frame, path_row, now);
+        }
+        self.dir_terminal.draw_output(frame, path, now);
+        self.text_regions.push(path);
     }
 
-    /// `◆ zch  v2.1.0` on the left; the loaded problem on the right, with a
-    /// dot that lights up once there is one. A new problem's name fades in.
+    /// `◆ zch  v2.1.0` on the left; the loaded problem on the right.
     fn draw_app_bar(&self, frame: &mut Frame, row: Rect, now: Instant) {
+        let mut left = wordmark();
+        left.push(Span::styled(
+            format!("  v{}", env!("CARGO_PKG_VERSION")),
+            Style::new().fg(theme::faint()),
+        ));
+        let left = Line::from(left);
+        let right = self.problem_label(row, left.width(), now);
+        ui::row(frame, row, left, right);
+    }
+
+    /// The compact header: `zch   ~ › cp › round912` on the left, the loaded
+    /// problem on the right. The problem takes the room it needs; the folder
+    /// drops its parents to fit the rest, and goes when that is too little
+    /// to read.
+    fn draw_one_line_header(&self, frame: &mut Frame, row: Rect, now: Instant) {
+        const GAP: u16 = 3;
+        const MIN_FOLDER: u16 = 12;
         let left = Line::from(wordmark());
-        let room = (row.width as usize).saturating_sub(left.width() + 4);
-        let right = match &self.active_problem {
+        let mark = left.width() as u16;
+        let right = self.problem_label(row, left.width(), now);
+        let folder = Rect {
+            x: row.x + mark + GAP,
+            width: row
+                .width
+                .saturating_sub(mark + GAP * 2 + right.width() as u16),
+            ..row
+        };
+        ui::row(frame, row, left, right);
+        if folder.width >= MIN_FOLDER {
+            self.dir_terminal.draw_path(frame, folder, false, now);
+        }
+    }
+
+    /// The loaded problem for the right end of `row`, clear of the `taken`
+    /// cells on its left, with a dot that lights up once there is one. A new
+    /// problem's name fades in.
+    fn problem_label(&self, row: Rect, taken: usize, now: Instant) -> Line<'static> {
+        let room = (row.width as usize).saturating_sub(taken + 4);
+        match &self.active_problem {
             Some(problem) => {
                 let arrive = self
                     .motion
@@ -77,8 +122,7 @@ impl Helper {
                 "no problem loaded",
                 Style::new().fg(theme::faint()),
             )),
-        };
-        ui::row(frame, row, left, right);
+        }
     }
 
     /// The rule under the header doubles as the run's progress bar: it
@@ -571,8 +615,8 @@ pub(in crate::helper) fn fit_keys(pairs: &[(&str, &str)], width: usize) -> Line<
 }
 
 /// The header's wordmark: `zch` on a pill tinted with the theme's signature
-/// colour, each letter taking its own stop of the splash gradient, then the
-/// version, quiet. It echoes the splash logo in one row.
+/// colour, each letter taking its own stop of the splash gradient. It echoes
+/// the splash logo in one row.
 fn wordmark() -> Vec<Span<'static>> {
     let p = theme::p();
     let pill = theme::paint(theme::mix(p.surface, p.signature[0], 0.22));
@@ -589,10 +633,6 @@ fn wordmark() -> Vec<Span<'static>> {
     }
     spans.push(Span::styled(" ", Style::new().bg(pill)));
     spans.push(Span::styled("", Style::new().fg(pill)));
-    spans.push(Span::styled(
-        format!("  v{}", env!("CARGO_PKG_VERSION")),
-        Style::new().fg(theme::faint()),
-    ));
     spans
 }
 

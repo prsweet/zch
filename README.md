@@ -134,7 +134,7 @@ The bottom line always shows the keys for the mode you are in. Editing, interact
 
 ## Configuration
 
-Press `c` to choose the language, add compile flags (`-O2`, `-std=c++20`, …), pick a theme, turn on the compact layout, or set the editor command. Compact closes up the header and footer, so more cases fit in a small split. Everything is saved to `~/.zch/config.json`, which also sets the output checker and a time-limit multiplier:
+Press `c` to choose the language, add compile flags (`-O2`, `-std=c++20`, …), pick a theme, turn on the compact layout, or set the editor command. Compact puts the header on one line and closes up the footer, so more cases fit in a small split. Everything is saved to `~/.zch/config.json`, which also sets the output checker and a time-limit multiplier:
 
 ```json
 {

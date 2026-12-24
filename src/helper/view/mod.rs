@@ -51,32 +51,30 @@ use crate::components::{
     tc_list::ListLook, testcase::CaseFocus, ui,
 };
 
-/// The blank rows of the frame around the body, which depend on the density
-/// setting. [`frame_spacing`] is the one in use.
+/// Blank rows above and below the header's content.
+const HEADER_PAD: u16 = 1;
+/// Blank rows between the body and the rules above and below it.
+const BODY_GAP: u16 = 1;
+
+/// The rows of the frame that depend on the density setting.
+/// [`frame_spacing`] is the one in use.
 struct FrameSpacing {
-    /// Above and below the header's content.
-    header_pad: u16,
-    /// Between the app bar and the folder row.
-    header_gap: u16,
-    /// Between the body and the rules above and below it.
-    body_gap: u16,
+    /// The app bar and the gap under it, above the folder row. At 0 the two
+    /// share one row.
+    app_bar_rows: u16,
     /// Between the submissions, when there are any, and the console.
     footer_pad: u16,
 }
 
 const NORMAL: FrameSpacing = FrameSpacing {
-    header_pad: 1,
-    header_gap: 1,
-    body_gap: 1,
+    app_bar_rows: 2,
     footer_pad: 1,
 };
 
-/// Only the header and footer close up. The cases keep their own spacing and
-/// the blank row on either side, or the whole screen reads as one block.
+/// Only the header and footer close up; the cases keep their own spacing.
+/// The header's one row keeps its padding, so it has room to breathe.
 const COMPACT: FrameSpacing = FrameSpacing {
-    header_pad: 0,
-    header_gap: 0,
-    body_gap: 1,
+    app_bar_rows: 0,
     footer_pad: 0,
 };
 
@@ -88,14 +86,14 @@ fn frame_spacing() -> &'static FrameSpacing {
 impl FrameSpacing {
     /// Rows the header takes around `path_rows` of folder and command output.
     const fn header_rows(&self, path_rows: u16) -> u16 {
-        self.header_pad * 2 + 1 + self.header_gap + path_rows
+        HEADER_PAD * 2 + self.app_bar_rows + path_rows
     }
 }
 
 /// The header, rule and gap above the body; gap, rule and console below it.
 /// The minimum size comes from the normal layout in both densities, so
 /// turning compact off can never leave the terminal too small.
-const CHROME_ROWS: u16 = NORMAL.header_rows(1) + NORMAL.body_gap * 2 + 3;
+const CHROME_ROWS: u16 = NORMAL.header_rows(1) + BODY_GAP * 2 + 3;
 const MIN_WIDTH: u16 = splash::MIN_WIDTH;
 const MIN_HEIGHT: u16 = splash::MIN_HEIGHT + CHROME_ROWS;
 
@@ -123,7 +121,7 @@ fn regions(area: Rect, header_rows: u16, submission_rows: u16) -> Regions {
     let spacing = frame_spacing();
     let header = row(area.y, header_rows);
     let rule = row(header.bottom(), 1);
-    let body_top = rule.bottom() + spacing.body_gap;
+    let body_top = rule.bottom() + BODY_GAP;
     let console = row(area.bottom() - 1, 1);
     // The footer, bottom up: the console, then the rule right above it.
     // Submissions open a block between the two: a title row right under
@@ -134,7 +132,7 @@ fn regions(area: Rect, header_rows: u16, submission_rows: u16) -> Regions {
     // and the padding.
     let room = console
         .y
-        .saturating_sub(body_top + 4 + spacing.body_gap + 1 + 1 + spacing.footer_pad);
+        .saturating_sub(body_top + 4 + BODY_GAP + 1 + 1 + spacing.footer_pad);
     let submission_rows = submission_rows.min(room);
     let (submissions, footer_rule) = if submission_rows > 0 {
         let block = submission_rows + 1;
@@ -147,7 +145,7 @@ fn regions(area: Rect, header_rows: u16, submission_rows: u16) -> Regions {
         x: area.x + ui::GUTTER,
         y: body_top,
         width: area.width.saturating_sub(ui::GUTTER * 2),
-        height: footer_rule.y.saturating_sub(body_top + spacing.body_gap),
+        height: footer_rule.y.saturating_sub(body_top + BODY_GAP),
     };
     Regions {
         header,
@@ -398,9 +396,9 @@ mod tests {
     fn compact_closes_the_frame_up_but_keeps_the_body_apart() {
         density::set_compact(true);
         let r = regions(Rect::new(0, 0, 60, 30), chrome::header_rows(1), 2);
-        assert_eq!(r.header.height, 2, "the app bar and the folder");
-        assert_eq!(r.rule.y, 2);
-        assert_eq!(r.body.y, 4, "a blank row above the cases");
+        assert_eq!(r.header.height, 3, "one row and its padding");
+        assert_eq!(r.rule.y, 3);
+        assert_eq!(r.body.y, 5, "a blank row above the cases");
         assert_eq!(r.body.bottom() + 1, r.footer_rule.y, "and one below");
         assert_eq!(r.footer_rule.bottom(), r.submissions.y);
         assert_eq!(r.submissions.bottom(), r.console.y);

@@ -144,17 +144,11 @@ impl DirTerminal {
     /// The path row of the header. Idle, it is a breadcrumb of the folder
     /// new problems are saved to (`~ › cp › round912`, the current folder
     /// brightest); with `d` it becomes a command line in place, the
-    /// breadcrumb pinned to the right. Output sits below it, past the gap.
-    pub fn draw_input(&mut self, frame: &mut Frame, area: Rect, is_active: bool, now: Instant) {
-        if area.height == 0 {
+    /// breadcrumb pinned to the right.
+    pub fn draw_path(&self, frame: &mut Frame, row: Rect, is_active: bool, now: Instant) {
+        if row.is_empty() {
             return;
         }
-        let row = Rect {
-            x: area.x + ui::GUTTER,
-            width: area.width.saturating_sub(ui::GUTTER * 2),
-            height: 1,
-            ..area
-        };
         // A directory change is acknowledged by the folder glowing and settling.
         let glow = self
             .changed_at
@@ -195,13 +189,18 @@ impl DirTerminal {
                 row,
             );
         }
+    }
 
+    /// The last command's output, past the gap below the path row that
+    /// `area` starts with.
+    pub fn draw_output(&self, frame: &mut Frame, area: Rect, now: Instant) {
         if area.height > 1 + OUTPUT_GAP
             && let Some(output) = &self.output
         {
             let output_row = Rect {
-                y: row.bottom() + OUTPUT_GAP,
-                ..row
+                y: area.y + 1 + OUTPUT_GAP,
+                height: 1,
+                ..area
             };
             frame.render_widget(
                 Paragraph::new(output_line(output, output_row, now)),
@@ -717,6 +716,11 @@ fn breadcrumb(path: &Path, width: usize, glow: f32) -> Line<'static> {
     while segments.len() > 1 && total(&segments, dropped) > budget {
         segments.remove(0);
         dropped = true;
+    }
+    // The current folder's own name matters more than the sign that it has
+    // parents.
+    if total(&segments, dropped) > budget {
+        dropped = false;
     }
 
     let p = theme::p();

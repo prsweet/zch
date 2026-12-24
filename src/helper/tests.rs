@@ -1871,7 +1871,7 @@ fn judged_helper(work: PathBuf, fs_ops: &FsOps) -> Helper {
     helper
 }
 
-/// `ZCH_DUMP=1 cargo test compact_shows -- --nocapture` prints the normal
+/// `ZCH_DUMP=1 cargo test compact_ -- --nocapture` prints the normal
 /// and then the compact layout at each size.
 #[test]
 fn compact_shrinks_the_frame_and_leaves_the_cases_alone() {
@@ -1926,6 +1926,53 @@ fn compact_shrinks_the_frame_and_leaves_the_cases_alone() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The compact header is one row between blank ones: the folder gives way to
+/// the problem, and `d` turns the row into the console.
+#[test]
+fn compact_header_is_one_line_that_becomes_the_console() {
+    let root = temp_root("compact_header");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems").join("round912");
+    std::fs::create_dir_all(work.join("extra")).unwrap();
+    let mut helper = judged_helper(work, &fs_ops);
+    density::set_compact(true);
+
+    let draw = |helper: &mut Helper, width: u16| {
+        let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        dump_screen(&terminal);
+        assert_eq!(row_text(&terminal, 0).trim(), "");
+        terminal
+    };
+    for width in [crate::components::splash::MIN_WIDTH, 60, 110] {
+        let terminal = draw(&mut helper, width);
+        let row = row_text(&terminal, 1);
+        assert!(row.contains("zch"), "{row}");
+        assert!(row.trim_end().ends_with("● E_Prime_Destruction"), "{row}");
+        assert!(row.contains("round912"), "{row}");
+        assert_eq!(row_text(&terminal, 2).trim(), "");
+    }
+
+    helper.handle_event(key(KeyCode::Char('d')));
+    type_text(&mut helper, "ls");
+    let row = row_text(&draw(&mut helper, 60), 1);
+    assert!(row.contains("ls") && row.contains("round912"), "{row}");
+    assert!(!row.contains("E_Prime"), "{row}");
+    helper.handle_event(key(KeyCode::Enter));
+    let terminal = draw(&mut helper, 60);
+    assert_eq!(row_text(&terminal, 2).trim(), "");
+    assert!(row_text(&terminal, 3).contains("extra/"));
+    assert_eq!(row_text(&terminal, 4).trim(), "");
+
+    // A name too long for the row is cut, and never meets the wordmark.
+    helper.handle_event(key(KeyCode::Esc));
+    helper.active_problem.as_mut().unwrap().name = "Long".repeat(40);
+    let row = row_text(&draw(&mut helper, 60), 1);
+    assert!(row.contains("zch") && row.contains('…'), "{row}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A case scrolled half off screen keeps selectable text exactly where its
 /// text is, down to the row at the edge of the list.
 #[test]
@@ -1958,7 +2005,7 @@ fn text_areas_follow_a_half_scrolled_case() {
         terminal.draw(|f| helper.draw(f)).unwrap();
         let screen = screen_text(&terminal);
         let buffer = terminal.backend().buffer();
-        let list_rows = 4..4 + body_height as u16;
+        let list_rows = 5..5 + body_height as u16;
         for tc in &helper.tc_list.testcases {
             for (pane, text) in [&tc.input_box, &tc.expected_box, &tc.got_box]
                 .into_iter()
