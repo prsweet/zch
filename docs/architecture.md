@@ -21,7 +21,7 @@ src/
     density.rs         — the normal / compact switch the layouts read
     ui.rs              — shared primitives: rows, keycaps, sheets, cut-text registry
     tc_list.rs         — the scrolling case list
-    testcase.rs        — one case: header, input / expected / got boxes, diff
+    testcase/          — one case: header, input / expected / got boxes, diff
     config.rs          — language, flag tags, theme, compact, editor
     dir_terminal.rs    — the cd / ls / pwd console
     status.rs          — the console line and the message vocabulary
@@ -29,7 +29,7 @@ src/
     splash.rs          — the empty-state screen
   core/
     receiver.rs        — Competitive Companion listener (:10043) and the command API
-    runner.rs          — compile cache, runs with timing and memory
+    runner/            — compile cache, runs with timing and memory
     checker.rs         — token / line / float / custom output checking
     submitter/         — Safari AppleScript automation, 403 / CAPTCHA handling
     case_store.rs      — saved cases: one entry per folder and problem

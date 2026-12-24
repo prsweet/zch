@@ -271,3 +271,37 @@ fn opening_another_file_closes_the_revert_sheet() {
     assert!(matches!(helper.input_mode, InputMode::Normal));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn edits_are_kept_when_another_problem_takes_over() {
+    let (root, _, mut helper) = setup("edits_kept");
+    let file = helper.new_problem(sample_problem()).unwrap();
+    helper.handle_event(key(KeyCode::Char('a')));
+    type_text(&mut helper, "7 8");
+
+    let mut other = sample_problem();
+    other.name = "Other".into();
+    other.url = "https://codeforces.com/contest/1/problem/A".into();
+    helper.new_problem(other);
+
+    let cases = entry(&helper, &file).problem.test_cases;
+    assert_eq!(cases.len(), 3);
+    assert_eq!(cases[2].input, "7 8");
+    assert!(matches!(helper.input_mode, InputMode::Normal));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_problem_arriving_over_the_config_sheet_undoes_its_preview() {
+    let (root, _, mut helper) = setup("preview_undone");
+    helper.handle_event(key(KeyCode::Char('c')));
+    for _ in 0..3 {
+        helper.handle_event(key(KeyCode::Tab));
+    }
+    helper.handle_event(key(KeyCode::Char(' ')));
+    assert!(density::pick(false, true), "compact is previewed");
+
+    helper.new_problem(sample_problem());
+    assert!(!density::pick(false, true), "it was never saved");
+    let _ = std::fs::remove_dir_all(root);
+}

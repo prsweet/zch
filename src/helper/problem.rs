@@ -101,6 +101,10 @@ impl Helper {
                 active.time_limit = problem.time_limit;
             }
         } else {
+            // The config sheet closes without saving, so its preview goes too.
+            if matches!(self.input_mode, InputMode::Config) {
+                self.config_menu.revert_preview();
+            }
             self.attach_problem(problem);
             self.input_mode = InputMode::Normal;
         }
@@ -170,6 +174,10 @@ impl Helper {
     /// Make `problem` current, replacing the previous cases and retiring any
     /// in-flight run. Shared by receiver payloads and `zch send`.
     pub(super) fn attach_problem(&mut self, problem: ActiveProblem) {
+        // Edits to the problem being replaced are kept, not dropped.
+        if matches!(self.input_mode, InputMode::Editing) {
+            self.finish_editing();
+        }
         self.stop_session();
         self.session = None;
         // The revert sheet was about the previous problem's cases.
