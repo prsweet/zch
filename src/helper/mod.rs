@@ -38,7 +38,6 @@ use crate::{
     components::{
         ScrollbarDrag,
         config::ConfigMenu,
-        density,
         dir_terminal::DirTerminal,
         splash::Listener,
         status::{Status, Tone, format_ms},
@@ -151,7 +150,6 @@ impl Helper {
         let config_error = fs_ops.config_error();
         let (config, _) = fs_ops.load_config();
         theme::set(config.theme);
-        density::set_compact(config.compact);
         let mut status = Status::default();
         if let Some(error) = config_error {
             status.error(error);

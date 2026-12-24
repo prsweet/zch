@@ -12,7 +12,7 @@ use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::{
     components::{
-        ScrollbarDrag, density, icons, scroll_to_show, scrollbar, step_wrapped,
+        ScrollbarDrag, icons, scroll_to_show, scrollbar, step_wrapped,
         theme::{self, ThemeName},
         ui,
     },
@@ -47,18 +47,16 @@ pub struct ConfigMenu {
     flags_scroll_drag: Option<ScrollbarDrag>,
     delete_stage: DeleteStage,
     pub theme: ThemeName,
-    pub compact: bool,
     /// The editor command, one line.
     editor: TextArea<'static>,
     /// The config the menu was opened with.
     base: UserConfig,
 }
 
-/// Fields in Tab order: language, compile flags, theme, compact, editor.
-const FIELDS: usize = 5;
+/// Fields in Tab order: language, compile flags, theme, editor.
+const FIELDS: usize = 4;
 const THEME_FIELD: usize = 2;
-const COMPACT_FIELD: usize = 3;
-const EDITOR_FIELD: usize = 4;
+const EDITOR_FIELD: usize = 3;
 
 impl ConfigMenu {
     pub fn new(config: &UserConfig) -> Self {
@@ -84,7 +82,6 @@ impl ConfigMenu {
             flags_scroll_drag: None,
             delete_stage: DeleteStage::Off,
             theme: config.theme,
-            compact: config.compact,
             editor,
             base: config.clone(),
         }
@@ -106,17 +103,15 @@ impl ConfigMenu {
             extra_flags: self.flags.clone(),
             flags_by_language,
             theme: self.theme,
-            compact: self.compact,
             editor: self.editor_text(),
             // Settings the menu does not edit are kept as they were.
             ..self.base.clone()
         }
     }
 
-    /// Undo the live previews: back to the look the menu was opened with.
+    /// Undo the live preview: back to the theme the menu was opened with.
     pub fn revert_preview(&self) {
         theme::set(self.base.theme);
-        density::set_compact(self.base.compact);
     }
 
     fn switch_language(&mut self, language: Language) {
@@ -225,9 +220,6 @@ impl ConfigMenu {
             DeleteStage::Off if self.active_field == THEME_FIELD => {
                 &[("←→", "theme"), ("Tab", "field"), ("Esc", "close")]
             }
-            DeleteStage::Off if self.active_field == COMPACT_FIELD => {
-                &[("←→/Space", "on/off"), ("Tab", "field"), ("Esc", "close")]
-            }
             DeleteStage::Off if self.active_field == EDITOR_FIELD => {
                 &[("type", "command"), ("Tab", "field"), ("Esc", "close")]
             }
@@ -252,7 +244,6 @@ impl ConfigMenu {
     ///    ❯ add a flag
     ///
     ///    theme           ‹ prsweet ›  ●●●●●
-    ///    compact         ‹ off ›
     ///
     ///    editor          zed
     ///    opens problems with zed -a <file>
@@ -554,41 +545,6 @@ impl ConfigMenu {
                 },
             );
         }
-        y += 1;
-
-        // Compact, right under the theme: the two settings for how zch
-        // looks, both previewed live.
-        if y < body.bottom() {
-            let compact_active = self.active_field == COMPACT_FIELD;
-            if compact_active {
-                rail(frame, y, 1, theme::accent());
-            }
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    format!("{:<16}", "compact"),
-                    label(compact_active, theme::accent()),
-                )),
-                inner(y),
-            );
-            let state = if self.compact { "on" } else { "off" };
-            let value = if compact_active {
-                Line::from(vec![
-                    Span::styled("‹ ", Style::new().fg(theme::faint())),
-                    Span::styled(state, Style::new().fg(theme::text()).bold()),
-                    Span::styled(" ›", Style::new().fg(theme::faint())),
-                ])
-            } else {
-                Line::from(Span::styled(state, Style::new().fg(theme::text())))
-            };
-            frame.render_widget(
-                Paragraph::new(value),
-                Rect {
-                    x: body.x + 18,
-                    width: body.width.saturating_sub(18),
-                    ..inner(y)
-                },
-            );
-        }
         y += 2;
 
         // The editor command: what opens a new problem's file.
@@ -801,13 +757,6 @@ impl ConfigMenu {
                 self.theme = self.theme.next();
                 theme::set(self.theme);
             }
-            // Two states: either arrow, or Space, flips it.
-            KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')
-                if self.active_field == COMPACT_FIELD =>
-            {
-                self.compact = !self.compact;
-                density::set_compact(self.compact);
-            }
             KeyCode::Char('x')
                 if self.draft.is_empty()
                     && !self.flags.is_empty()
@@ -995,37 +944,9 @@ mod tests {
         assert_eq!(menu.theme, ThemeName::Prsweet);
         theme::set(ThemeName::Prsweet);
         menu.handle_key(key(KeyCode::Tab));
-        assert_eq!(menu.active_field, COMPACT_FIELD);
-        menu.handle_key(key(KeyCode::Tab));
         assert_eq!(menu.active_field, EDITOR_FIELD);
         menu.handle_key(key(KeyCode::Tab));
         assert_eq!(menu.active_field, 0, "tab wraps to language");
-    }
-
-    #[test]
-    fn the_compact_field_toggles_and_reverts() {
-        let mut menu = menu_with(&["-O2"]);
-        let opened = screen(&mut menu, 80, 30);
-        assert!(opened.contains("compact         off"), "{opened}");
-
-        menu.active_field = COMPACT_FIELD;
-        let is_compact = || density::pick(false, true);
-        for code in [KeyCode::Left, KeyCode::Right, KeyCode::Char(' ')] {
-            let before = menu.compact;
-            menu.handle_key(key(code));
-            assert_eq!(menu.compact, !before, "{code:?} flips it");
-            assert_eq!(is_compact(), menu.compact, "previewed live");
-        }
-        assert!(menu.to_config().compact);
-        assert!(screen(&mut menu, 80, 30).contains("‹ on ›"));
-
-        menu.revert_preview();
-        assert!(!is_compact(), "back to how the sheet was opened");
-
-        // Space is still text in the fields that take text.
-        menu.active_field = EDITOR_FIELD;
-        menu.handle_key(key(KeyCode::Char(' ')));
-        assert!(menu.compact, "untouched by a space typed elsewhere");
     }
 
     #[test]

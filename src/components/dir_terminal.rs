@@ -28,7 +28,7 @@ use crate::components::{icons, motion, status::Tone, theme, ui};
 
 const HISTORY_LIMIT: usize = 200;
 /// Blank rows between the command line and its output, so a listing never
-/// reads as part of what is being typed. Kept in the compact layout too.
+/// reads as part of what is being typed.
 const OUTPUT_GAP: u16 = 1;
 /// How long the path acknowledges a directory change.
 pub const PATH_GLOW: Duration = Duration::from_millis(1200);

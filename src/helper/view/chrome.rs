@@ -9,63 +9,36 @@ pub(in crate::helper) const HELP_KEY: &str = "Ctrl-H";
 /// Nerd Font powerline arrow: closes the mode segment into the console.
 const SEGMENT_END: &str = "\u{e0b0}";
 
-/// Rows the header takes around `path_rows` of folder and command output.
-pub(super) fn header_rows(path_rows: u16) -> u16 {
-    frame_spacing().header_rows(path_rows)
-}
-
 impl Helper {
-    /// The header block: the app bar and, under it, the folder new problems
-    /// are saved to (the directory console when `d` is open). Both rows sit
-    /// on the raised surface with the same 2-cell inset, so they read as one
-    /// band rather than two bars and a rule. Compact, the two share one row.
+    /// The header: one row on the raised surface, and the output of the last
+    /// directory command below it. `d` turns the row into the directory
+    /// console.
     pub(in crate::helper) fn draw_header(&mut self, frame: &mut Frame, area: Rect, now: Instant) {
         ui::fill(frame, area, theme::surface());
         let area = inset(area);
-        let app_bar_rows = frame_spacing().app_bar_rows;
-        let top = Rect {
+        let content = Rect {
             y: area.y + HEADER_PAD,
+            height: area.height.saturating_sub(HEADER_PAD * 2),
+            ..area
+        };
+        let row = Rect {
             height: 1,
-            ..area
+            ..content
         };
-        // The folder row and, below it, the output of the last command.
-        let path = Rect {
-            y: top.y + app_bar_rows,
-            height: area.height.saturating_sub(header_rows(0)),
-            ..area
-        };
-        let path_row = Rect { height: 1, ..path };
-        let directory = self.input_mode == InputMode::Directory;
-        if app_bar_rows > 0 {
-            self.draw_app_bar(frame, top, now);
-            self.dir_terminal.draw_path(frame, path_row, directory, now);
-            self.text_regions.push(top);
-        } else if directory {
-            self.dir_terminal.draw_path(frame, path_row, true, now);
+        if self.input_mode == InputMode::Directory {
+            self.dir_terminal.draw_path(frame, row, true, now);
         } else {
-            self.draw_one_line_header(frame, path_row, now);
+            self.draw_app_bar(frame, row, now);
         }
-        self.dir_terminal.draw_output(frame, path, now);
-        self.text_regions.push(path);
+        self.dir_terminal.draw_output(frame, content, now);
+        self.text_regions.push(content);
     }
 
-    /// `◆ zch  v2.1.0` on the left; the loaded problem on the right.
+    /// `zch   ~ › cp › round912` on the left, the loaded problem on the
+    /// right. The current folder always shows: its parents go first, then
+    /// the end of the problem's name. Only a folder name wider than half the
+    /// row is cut too, so the problem keeps some room.
     fn draw_app_bar(&self, frame: &mut Frame, row: Rect, now: Instant) {
-        let mut left = wordmark();
-        left.push(Span::styled(
-            format!("  v{}", env!("CARGO_PKG_VERSION")),
-            Style::new().fg(theme::faint()),
-        ));
-        let left = Line::from(left);
-        let right = self.problem_label(row, left.width(), now);
-        ui::row(frame, row, left, right);
-    }
-
-    /// The compact header: `zch   ~ › cp › round912` on the left, the loaded
-    /// problem on the right. The current folder always shows: its parents go
-    /// first, then the end of the problem's name. Only a folder name wider
-    /// than half the row is cut too, so the problem keeps some room.
-    fn draw_one_line_header(&self, frame: &mut Frame, row: Rect, now: Instant) {
         const GAP: u16 = 3;
         let left = Line::from(wordmark());
         let mark = left.width() as u16;

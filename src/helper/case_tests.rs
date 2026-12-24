@@ -295,13 +295,13 @@ fn edits_are_kept_when_another_problem_takes_over() {
 fn a_problem_arriving_over_the_config_sheet_undoes_its_preview() {
     let (root, _, mut helper) = setup("preview_undone");
     helper.handle_event(key(KeyCode::Char('c')));
-    for _ in 0..3 {
+    for _ in 0..2 {
         helper.handle_event(key(KeyCode::Tab));
     }
-    helper.handle_event(key(KeyCode::Char(' ')));
-    assert!(density::pick(false, true), "compact is previewed");
+    helper.handle_event(key(KeyCode::Right));
+    assert_ne!(theme::active(), theme::ThemeName::Prsweet, "previewed");
 
     helper.new_problem(sample_problem());
-    assert!(!density::pick(false, true), "it was never saved");
+    assert_eq!(theme::active(), theme::ThemeName::Prsweet, "never saved");
     let _ = std::fs::remove_dir_all(root);
 }

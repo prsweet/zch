@@ -16,7 +16,7 @@ The bottom line of the screen always shows the keys for the mode you are in, and
 | `s` | submit to Codeforces |
 | `n` | what's new: the changelog, also shown once after an upgrade |
 | `d` | directory console: `cd <path>`, `ls`, `pwd`, `mkdir <path>`, `rm [-r] [-f] <path>` |
-| `c` | config: language, compile flags, theme, compact layout, editor |
+| `c` | config: language, compile flags, theme, editor |
 | `m` | messages: everything the console said this session |
 | `Esc` | cancel a running test |
 | `Ctrl-H` | keys for the current mode |
@@ -25,8 +25,6 @@ The bottom line of the screen always shows the keys for the mode you are in, and
 ## Cases
 
 Each case has a header with its number, the verdict in the middle, and time and memory on the right. Below it sit three boxes: **input**, **expected** and **got**. The got box is framed in the verdict's colour, and for a wrong answer the characters that differ from the expected output are marked.
-
-To fit more cases on screen, turn on [compact](configuration.md#compact) in the config sheet.
 
 Accepted cases fold to their header; click `+` / `-` on a header to fold or unfold it by hand.
 
