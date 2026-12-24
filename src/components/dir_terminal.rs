@@ -191,6 +191,17 @@ impl DirTerminal {
         }
     }
 
+    /// Cells the path row needs to show the current folder's whole name.
+    pub fn folder_width(&self) -> usize {
+        let line = breadcrumb(&self.cur_dir, 0, 1.0);
+        let icon = line.spans.first().map_or(0, Span::width);
+        let name = self
+            .cur_dir
+            .file_name()
+            .map_or(1, |name| name.to_string_lossy().width());
+        icon + name
+    }
+
     /// The last command's output, past the gap below the path row that
     /// `area` starts with.
     pub fn draw_output(&self, frame: &mut Frame, area: Rect, now: Instant) {

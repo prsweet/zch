@@ -1964,11 +1964,20 @@ fn compact_header_is_one_line_that_becomes_the_console() {
     assert!(row_text(&terminal, 3).contains("extra/"));
     assert_eq!(row_text(&terminal, 4).trim(), "");
 
-    // A name too long for the row is cut, and never meets the wordmark.
+    // A long problem name loses its end; the current folder stays whole.
     helper.handle_event(key(KeyCode::Esc));
     helper.active_problem.as_mut().unwrap().name = "Long".repeat(40);
+    for width in [crate::components::splash::MIN_WIDTH, 60, 110] {
+        let row = row_text(&draw(&mut helper, width), 1);
+        assert!(row.contains("zch") && row.contains("round912"), "{row}");
+        assert!(row.contains("● Long") && row.contains('…'), "{row}");
+    }
+
+    // Two long names share the row.
+    helper.dir_terminal.cur_dir = PathBuf::from("/").join("folder".repeat(20));
     let row = row_text(&draw(&mut helper, 60), 1);
-    assert!(row.contains("zch") && row.contains('…'), "{row}");
+    assert!(row.contains("folderfolder"), "{row}");
+    assert!(row.contains("● Long"), "{row}");
 
     let _ = std::fs::remove_dir_all(&root);
 }

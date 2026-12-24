@@ -62,15 +62,18 @@ impl Helper {
     }
 
     /// The compact header: `zch   ~ › cp › round912` on the left, the loaded
-    /// problem on the right. The problem takes the room it needs; the folder
-    /// drops its parents to fit the rest, and goes when that is too little
-    /// to read.
+    /// problem on the right. The current folder always shows: its parents go
+    /// first, then the end of the problem's name. Only a folder name wider
+    /// than half the row is cut too, so the problem keeps some room.
     fn draw_one_line_header(&self, frame: &mut Frame, row: Rect, now: Instant) {
         const GAP: u16 = 3;
-        const MIN_FOLDER: u16 = 12;
         let left = Line::from(wordmark());
         let mark = left.width() as u16;
-        let right = self.problem_label(row, left.width(), now);
+        let reserved = self.dir_terminal.folder_width().min(row.width as usize / 2);
+        // The label keeps two cells clear by itself; the rest of the gap
+        // is taken here.
+        let taken = (mark + GAP * 2 - 2) as usize + reserved;
+        let right = self.problem_label(row, taken, now);
         let folder = Rect {
             x: row.x + mark + GAP,
             width: row
@@ -79,9 +82,7 @@ impl Helper {
             ..row
         };
         ui::row(frame, row, left, right);
-        if folder.width >= MIN_FOLDER {
-            self.dir_terminal.draw_path(frame, folder, false, now);
-        }
+        self.dir_terminal.draw_path(frame, folder, false, now);
     }
 
     /// The loaded problem for the right end of `row`, clear of the `taken`
