@@ -12,6 +12,7 @@
 //! | `problem`   | which problem is loaded, `zch send` replies            |
 //! | `session`   | interactive programs for problems without samples      |
 //! | `dialog`    | the large pane viewer                                  |
+//! | `header_card` | the full problem name and folder path, on hover     |
 //! | `selection` | mouse text selection and the clipboard                 |
 //! | `input`     | keyboard and mouse dispatch                            |
 //! | `view`      | everything drawn                                       |
@@ -63,6 +64,7 @@ use unicode_width::UnicodeWidthStr;
 mod cases;
 mod changelog;
 mod dialog;
+mod header_card;
 mod input;
 mod problem;
 mod run;
@@ -77,6 +79,7 @@ mod case_tests;
 mod tests;
 
 use dialog::*;
+use header_card::*;
 use run::*;
 use selection::*;
 use session::*;
@@ -143,6 +146,11 @@ pub struct Helper {
     screen_rows: Vec<String>,
     /// Panels drawn last frame that a selection stays inside.
     text_regions: Vec<Rect>,
+    /// The header, and the problem name and folder in it, as drawn last.
+    header_area: Rect,
+    header_text: Vec<Rect>,
+    /// The card with both in full, while the pointer is on them.
+    header_card: Option<HeaderCard>,
 }
 
 impl Helper {
@@ -191,6 +199,9 @@ impl Helper {
             text_selection: None,
             screen_rows: Vec::new(),
             text_regions: Vec::new(),
+            header_area: Rect::default(),
+            header_text: Vec::new(),
+            header_card: None,
             session: None,
             next_session_id: 1,
         }

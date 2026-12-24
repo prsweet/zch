@@ -11,6 +11,15 @@ impl Helper {
         {
             return None;
         }
+        match &event {
+            Event::Mouse(mouse) => {
+                if self.track_header_card(mouse) {
+                    return None;
+                }
+            }
+            // Typing puts the card away.
+            _ => self.header_card = None,
+        }
         if let Event::Mouse(mouse) = &event
             && self.track_text_selection(mouse)
         {

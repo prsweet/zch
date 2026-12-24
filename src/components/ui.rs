@@ -35,18 +35,29 @@ pub fn fill_buf(buf: &mut Buffer, area: Rect, color: Color) {
     buf.set_style(area, Style::new().bg(color));
 }
 
-/// A one-row rule.
-pub fn hairline(frame: &mut Frame, area: Rect, color: Color) {
-    if area.width == 0 || area.height == 0 {
-        return;
+/// A rule drawn on the top edge of its row, touching the block above it. A
+/// line through the middle (`─`) would leave half a row of canvas between.
+pub const TOP_RULE: &str = "▔";
+/// The same on the bottom edge, touching the block below.
+pub const BOTTOM_RULE: &str = "▁";
+
+/// `text` broken into lines of at most `width` cells, wherever they fill up:
+/// for paths and names, which have no words to break at.
+pub fn wrap_cells(text: &str, width: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    let mut used = 0;
+    for ch in text.chars() {
+        let cells = UnicodeWidthStr::width(ch.to_string().as_str());
+        if used + cells > width && used > 0 {
+            lines.push(String::new());
+            used = 0;
+        }
+        used += cells;
+        if let Some(line) = lines.last_mut() {
+            line.push(ch);
+        }
     }
-    frame.render_widget(
-        Paragraph::new(Span::styled(
-            "─".repeat(area.width as usize),
-            Style::new().fg(color),
-        )),
-        Rect { height: 1, ..area },
-    );
+    lines
 }
 
 /// `left` and `right` on one row, pinned to opposite edges. The right side

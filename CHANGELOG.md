@@ -9,7 +9,9 @@
 - A problem you already have in another folder starts from its original samples when you open its file.
 - `zch sync [folder]` finds your cases again after a folder was moved or renamed, and converts cases saved by older versions.
 - `zch send` for the file that is already open keeps unsaved edits and the verdicts on screen, and `zch send r` runs what is on screen.
-- The header is one line: the folder next to `zch`, and the problem on the right. The footer is a row shorter too, so more cases fit in a small split. The version is on the `n` sheet.
+- The header is one line: the folder next to `zch`, and the problem on the right. The whole folder path always shows: when it does not fit there, it gets a row of its own. The footer is a row shorter too. The version is on the `n` sheet.
+- Rest the pointer on the problem name or the folder to see both in full, with buttons to copy them.
+- The lines above and below the cases touch the header and footer, with no gap between.
 - If the config can't be saved, the previewed theme goes back to the saved one.
 - The directory console (`d`) leaves a blank row between the command line and its output.
 

@@ -76,9 +76,12 @@ pub(super) fn selected_text(rows: &[String], selection: TextSelection) -> String
     lines.join("\n").trim_matches('\n').to_string()
 }
 
+pub(super) const NO_CLIPBOARD: &str =
+    "cannot copy — no clipboard tool found (pbcopy, wl-copy, xclip)";
+
 /// Put `text` on the system clipboard: the platform tool when there is one,
 /// and always OSC 52 too, so it also works over SSH and in tmux.
-fn copy_to_clipboard(text: &str) -> bool {
+pub(super) fn copy_to_clipboard(text: &str) -> bool {
     use std::io::Write;
     // Tests must never overwrite the developer's clipboard.
     if cfg!(test) {
@@ -188,8 +191,7 @@ impl Helper {
                         if count == 1 { "" } else { "s" }
                     ));
                 } else {
-                    self.status
-                        .error("cannot copy — no clipboard tool found (pbcopy, wl-copy, xclip)");
+                    self.status.error(NO_CLIPBOARD);
                 }
                 true
             }

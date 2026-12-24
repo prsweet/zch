@@ -1,7 +1,7 @@
 //! Everything zch draws.
 //!
 //! ```text
-//!   zch   ~ › cp › round912                          ● E_Prime_Destruction     header
+//!   zch   ~/cp/round912                              ● E_Prime_Destruction     header
 //! ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────  progress
 //!
 //!   01 ▸ accepted                                               4 ms · 3.1 MB
@@ -131,6 +131,14 @@ impl Helper {
     /// How soon the screen needs another frame with no input, or `None`
     /// when nothing on it is moving.
     pub fn frame_interval(&self, now: Instant) -> Option<Duration> {
+        let card = self.header_card.as_ref().map(|card| card.wakes_in(now));
+        [self.motion_interval(now), card]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    fn motion_interval(&self, now: Instant) -> Option<Duration> {
         if !anim::enabled() {
             // Elapsed counters still tick, just without the motion.
             return self.busy().then_some(Duration::from_millis(500));
@@ -207,6 +215,8 @@ impl Helper {
 
         if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
             draw_too_small(frame, area);
+            self.header_text.clear();
+            self.header_card = None;
             self.paint_selection(frame);
             return;
         }
@@ -219,11 +229,13 @@ impl Helper {
         }
         self.motion.progress_at = now;
 
-        let header_height = header_rows(self.dir_terminal.input_height());
+        let split = self.header_is_split(area);
+        let header_height = header_rows(self.dir_terminal.input_height())
+            + if split { chrome::SPLIT_ROWS } else { 0 };
         let submission_rows = self.submissions.len().min(SUBMISSION_VIEWPORT) as u16;
         let layout = regions(area, header_height, submission_rows);
 
-        self.draw_header(frame, layout.header, now);
+        self.draw_header(frame, layout.header, split, now);
         self.draw_rule(frame, layout.rule, now);
         self.draw_footer_rule(frame, layout.footer_rule);
         self.draw_submissions(frame, layout.submissions, now);
@@ -231,6 +243,11 @@ impl Helper {
 
         // Sheets go on top of everything, one at a time.
         let sheet = self.open_sheet();
+        if sheet.is_none() {
+            self.draw_header_card(frame, now);
+        } else {
+            self.header_card = None;
+        }
         let opened = self.motion.sheet(sheet, now);
         if sheet.is_some() {
             // Only the sheet's own cut text answers a double-click.
