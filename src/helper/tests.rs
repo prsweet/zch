@@ -782,7 +782,7 @@ fn test_case_list_reserves_a_scroll_viewport() {
         "cases keep the screen's gutter on both sides"
     );
     assert_eq!(
-        helper.tc_list.testcases[0].area.rect.y, 5,
+        helper.tc_list.testcases[0].area.rect.y, 4,
         "the first case sits under the padded header, the rule and one quiet row"
     );
 
@@ -1825,7 +1825,7 @@ fn a_blank_row_sits_between_the_console_input_and_its_output() {
         .expect("the command line");
     let rule_below = |terminal: &Terminal<TestBackend>| {
         (input_row..30)
-            .find(|y| row_text(terminal, *y).starts_with('▔'))
+            .find(|y| row_text(terminal, *y).starts_with('▁'))
             .expect("the rule under the header")
     };
     let resting_rule = rule_below(&terminal);
@@ -1919,7 +1919,8 @@ fn every_area_is_in_place_at_each_size() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The header is always one row between blank ones: the folder's parents
+/// The header is always one row, padded by all but the edge of the rows
+/// around it: the folder's parents
 /// give way first, then the problem's name. `d` turns it into the console.
 #[test]
 fn the_header_is_one_line_that_becomes_the_console() {
@@ -1933,7 +1934,7 @@ fn the_header_is_one_line_that_becomes_the_console() {
         let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
         terminal.draw(|f| helper.draw(f)).unwrap();
         dump_screen(&terminal);
-        assert_eq!(row_text(&terminal, 0).trim(), "");
+        assert!(row_text(&terminal, 0).starts_with('▔'));
         terminal
     };
     let widths = [crate::components::splash::MIN_WIDTH, 60, 110];
@@ -1942,8 +1943,10 @@ fn the_header_is_one_line_that_becomes_the_console() {
         let row = row_text(&terminal, 1);
         assert!(row.contains("zch") && row.contains("round912"), "{row}");
         assert!(row.trim_end().ends_with("● E_Prime_Destruction"), "{row}");
-        assert_eq!(row_text(&terminal, 2).trim(), "");
-        assert!(row_text(&terminal, 3).starts_with('▔'));
+        assert!(row_text(&terminal, 2).starts_with('▁'));
+        assert_eq!(row_text(&terminal, 3).trim(), "");
+        // The footer is one row.
+        assert!(row_text(&terminal, 23).contains("[help]"));
     }
 
     helper.handle_event(key(KeyCode::Char('d')));
@@ -2109,7 +2112,7 @@ fn text_areas_follow_a_half_scrolled_case() {
         terminal.draw(|f| helper.draw(f)).unwrap();
         let screen = screen_text(&terminal);
         let buffer = terminal.backend().buffer();
-        let list_rows = 5..5 + body_height as u16;
+        let list_rows = 4..4 + body_height as u16;
         for tc in &helper.tc_list.testcases {
             for (pane, text) in [&tc.input_box, &tc.expected_box, &tc.got_box]
                 .into_iter()
@@ -2844,7 +2847,13 @@ fn every_sheet_can_be_answered_with_the_mouse() {
                 .find(|y| row_text(&terminal, *y).trim_start().starts_with(title))
                 .unwrap_or_else(|| panic!("{title}:\n{screen}"));
             assert!(top >= 4, "{title} covers the header:\n{screen}");
-            assert!(row_text(&terminal, top - 1).starts_with('▔'), "{screen}");
+            // Its own rule, or the header's when it reaches up to that.
+            let (rule, line) = if top == 4 {
+                (2, '▁')
+            } else {
+                (top - 1, '▔')
+            };
+            assert!(row_text(&terminal, rule).starts_with(line), "{screen}");
             assert_eq!(row_text(&terminal, height - 2).trim(), "", "{screen}");
             let console = row_text(&terminal, height - 1);
             let help = usize::from(title != "Keys · normal");
@@ -2906,10 +2915,11 @@ fn a_press_that_slides_off_its_button_does_nothing() {
     assert!(matches!(helper.input_mode, InputMode::ConfirmDelete));
     terminal.draw(|f| helper.draw(f)).unwrap();
 
-    let row = row_text(&terminal, 27);
+    let y = 27;
+    let row = row_text(&terminal, y);
     let x = row[..row.find("[Delete ⏎]").unwrap()].chars().count() as u16;
     let left = MouseButton::Left;
-    let (on, off) = (Position::new(x, 27), Position::new(5, 5));
+    let (on, off) = (Position::new(x, y), Position::new(5, 5));
     helper.handle_event(mouse(MouseEventKind::Down(left), on));
     helper.handle_event(mouse(MouseEventKind::Drag(left), off));
     helper.handle_event(mouse(MouseEventKind::Up(left), off));
@@ -2968,7 +2978,7 @@ fn the_config_works_with_the_mouse() {
         assert!(!listed(&screen, gone), "{screen}");
 
         // Each language has its own flags, so there and back.
-        let screen = step(&mut helper, " ›");
+        let screen = step(&mut helper, "+ ›");
         assert!(screen.contains("‹ Python 3 ›"), "{screen}");
         assert!(!listed(&screen, kept), "{screen}");
         let screen = step(&mut helper, "‹ ");

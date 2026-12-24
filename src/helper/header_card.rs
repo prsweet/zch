@@ -218,8 +218,9 @@ impl Helper {
             }
             HeaderItem::Problem => (anchor.right() + PAD).saturating_sub(width),
         };
-        let y = self.header_area.bottom();
-        // The rule, the text and a blank row; the console stays readable.
+        // Under the header and its rule.
+        let y = self.header_area.bottom() + 1;
+        // A blank row, the text and another; the console stays readable.
         let area = Rect {
             x: x.min(screen.right().saturating_sub(width)),
             y,
@@ -228,14 +229,8 @@ impl Helper {
         };
         frame.render_widget(ratatui::widgets::Clear, area);
         ui::fill(frame, area, theme::card());
-        // The header's rule goes on across the card, lit.
-        frame.render_widget(
-            Span::styled(
-                ui::TOP_RULE.repeat(area.width as usize),
-                Style::new().fg(theme::accent()),
-            ),
-            Rect { height: 1, ..area },
-        );
+        // The header's rule is lit along the card.
+        ui::light_rule(frame, area, y, theme::accent());
 
         // The parents of a folder are quieter than its name, as above.
         let name_at = match card.item {

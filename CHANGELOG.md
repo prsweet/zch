@@ -13,6 +13,7 @@
 - Rest the pointer on the folder or the problem name in the header to see it in full, and click to copy it.
 - Dialogs rise from the bottom bar over the full width, so the header and, for the short ones, your cases stay in view.
 - Dialogs work with the mouse alone: buttons to answer a question, arrows and fields in the config, `×` to remove a flag. The footer has buttons too, and the keys are in the help (`Ctrl-H`).
+- The header is a little shorter.
 - The lines above and below the cases touch the header and footer, with no gap between.
 - If the config can't be saved, the previewed theme goes back to the saved one.
 - The directory console (`d`) leaves a blank row between the command line and its output.

@@ -1,7 +1,7 @@
 //! Everything zch draws.
 //!
 //! ```text
-//!   zch   ~/cp/round912                              ● E_Prime_Destruction     header
+//!   zch   ~ › cp › round912                          ● E_Prime_Destruction     header
 //! ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────  progress
 //!
 //!   01 ▸ accepted                                               4 ms · 3.1 MB
@@ -50,14 +50,15 @@ use crate::components::{
     tc_list::ListLook, testcase::CaseFocus, ui,
 };
 
-/// Blank rows above and below the header's content.
+/// The row above the header's content. The one below it holds the rule too.
+/// Both are an eighth short of a full row.
 const HEADER_PAD: u16 = 1;
 /// Blank rows between the body and the rules above and below it.
 const BODY_GAP: u16 = 1;
 
 /// Rows the header takes around `path_rows` of folder and command output.
 const fn header_rows(path_rows: u16) -> u16 {
-    HEADER_PAD * 2 + path_rows
+    HEADER_PAD + path_rows
 }
 
 /// The header, rule and gap above the body; gap, rule and console below it.
@@ -255,8 +256,8 @@ impl Helper {
         }
         // A sheet rises from the console, up to the header at most.
         let stage = Rect {
-            y: layout.rule.y,
-            height: layout.console.y - layout.rule.y,
+            y: layout.rule.bottom(),
+            height: layout.console.y - layout.rule.bottom(),
             ..area
         };
         let sheet_text = match sheet {
@@ -381,9 +382,9 @@ mod tests {
     #[test]
     fn the_header_is_one_padded_row() {
         let r = regions(Rect::new(0, 0, 60, 30), header_rows(1), 2);
-        assert_eq!(r.header.height, 3, "one row and its padding");
-        assert_eq!(r.rule.y, 3);
-        assert_eq!(r.body.y, 5, "a blank row above the cases");
+        assert_eq!(r.header.height, 2, "one row and the padding above it");
+        assert_eq!(r.rule.y, 2, "the rule is in the padding below it");
+        assert_eq!(r.body.y, 4, "a blank row above the cases");
         assert_eq!(r.body.bottom() + 1, r.footer_rule.y, "and one below");
         assert_eq!(r.footer_rule.bottom(), r.submissions.y);
         assert_eq!(r.submissions.bottom(), r.console.y);

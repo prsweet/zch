@@ -15,12 +15,21 @@ impl Helper {
     /// console.
     pub(in crate::helper) fn draw_header(&mut self, frame: &mut Frame, area: Rect, now: Instant) {
         ui::fill(frame, area, theme::surface());
+        // An eighth of the row above belongs to the canvas, as an eighth of
+        // the one below belongs to the rule.
+        frame.render_widget(
+            Span::styled(
+                ui::TOP_RULE.repeat(area.width as usize),
+                Style::new().fg(theme::bg()),
+            ),
+            Rect { height: 1, ..area },
+        );
         self.header_area = area;
         self.header_text.clear();
         let area = inset(area);
         let content = Rect {
             y: area.y + HEADER_PAD,
-            height: area.height.saturating_sub(HEADER_PAD * 2),
+            height: area.height.saturating_sub(HEADER_PAD),
             ..area
         };
         let row = Rect {
@@ -36,7 +45,7 @@ impl Helper {
         self.text_regions.push(content);
     }
 
-    /// `zch   ~/cp/round912` on the left, the loaded problem on the right.
+    /// `zch   ~ › cp › round912` on the left, the loaded problem on the right.
     /// The current folder always shows: its parents go first, then the end
     /// of the problem's name. Only a folder name wider than half the row is
     /// cut too, so the problem keeps some room. Resting on either shows it
@@ -120,8 +129,8 @@ impl Helper {
         let buf = frame.buffer_mut();
         let mut paint = |index: usize, color: ratatui::style::Color| {
             buf[(row.x + index as u16, row.y)]
-                .set_symbol(ui::TOP_RULE)
-                .set_style(Style::new().fg(color));
+                .set_symbol(ui::BOTTOM_RULE)
+                .set_style(Style::new().fg(color).bg(theme::surface()));
         };
 
         if self.running {

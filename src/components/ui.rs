@@ -399,13 +399,7 @@ fn sheet_frame(
         Block::new().style(Style::new().bg(theme::surface()).fg(theme::text())),
         sheet,
     );
-    frame.render_widget(
-        Span::styled(
-            TOP_RULE.repeat(sheet.width as usize),
-            Style::new().fg(theme::blend(p.border, tone, opened)),
-        ),
-        Rect { height: 1, ..sheet },
-    );
+    light_rule(frame, sheet, area.y, theme::blend(p.border, tone, opened));
     let title_row = sheet_row(sheet, 1);
     frame.render_widget(
         Span::styled(
@@ -417,6 +411,24 @@ fn sheet_frame(
         title_row,
     );
     sheet
+}
+
+/// The rule along the top of `panel`. One that reaches up to `header`, the
+/// first row under the header's own rule, lights that instead: two lines
+/// would touch.
+pub fn light_rule(frame: &mut Frame, panel: Rect, header: u16, color: Color) {
+    let style = Style::new().fg(color);
+    if panel.y == header && header > 0 {
+        let above = Rect {
+            y: header - 1,
+            height: 1,
+            ..panel
+        };
+        frame.buffer_mut().set_style(above, style);
+    } else {
+        let line = TOP_RULE.repeat(panel.width as usize);
+        frame.render_widget(Span::styled(line, style), Rect { height: 1, ..panel });
+    }
 }
 
 /// A row of a sheet, inside the page gutter.

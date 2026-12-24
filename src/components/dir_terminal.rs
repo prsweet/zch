@@ -142,7 +142,7 @@ impl DirTerminal {
     }
 
     /// The path row of the header. Idle, it is a breadcrumb of the folder
-    /// new problems are saved to (`~/cp/round912`, the current folder
+    /// new problems are saved to (`~ › cp › round912`, the current folder
     /// brightest); with `d` it becomes a command line in place, the
     /// breadcrumb pinned to the right.
     pub fn draw_path(&self, frame: &mut Frame, row: Rect, is_active: bool, now: Instant) {
@@ -710,7 +710,7 @@ pub fn home_relative(path: &Path) -> String {
     }
 }
 
-/// `  ~/cp/round912`: a folder icon, then the path as segments with the
+/// `  ~ › cp › round912`: a folder icon, then the path as segments with the
 /// current folder in the reading colour and its parents muted. When the
 /// path is too long, leading segments give way to `…`. `glow` (0 → 1)
 /// brings the current folder in from the accent after a `cd`.
@@ -722,12 +722,10 @@ fn breadcrumb(path: &Path, width: usize, glow: f32) -> Line<'static> {
         .map(str::to_string)
         .collect();
     if shown.starts_with('/') {
-        // An empty first segment puts the separator in front.
-        let root = if segments.is_empty() { "/" } else { "" };
-        segments.insert(0, root.to_string());
+        segments.insert(0, "/".to_string());
     }
 
-    const SEPARATOR: &str = "/";
+    const SEPARATOR: &str = " › ";
     let icon = format!("{}  ", icons::FOLDER_OPEN);
     let budget = width.saturating_sub(icon.width());
     let mut dropped = false;
