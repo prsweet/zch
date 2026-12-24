@@ -1812,6 +1812,44 @@ fn directory_console_changes_dir() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The console's output never touches the line being typed, and the blank
+/// row between them is there only while there is output.
+#[test]
+fn a_blank_row_sits_between_the_console_input_and_its_output() {
+    let root = temp_root("ls_gap");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(work.join("round912")).unwrap();
+
+    let mut helper = Helper::new(work, &fs_ops);
+    let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+    helper.handle_event(key(KeyCode::Char('d')));
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    let input_row = (0..30)
+        .find(|y| row_text(&terminal, *y).contains("cd <path>"))
+        .expect("the command line");
+    let rule_below = |terminal: &Terminal<TestBackend>| {
+        (input_row..30)
+            .find(|y| row_text(terminal, *y).starts_with('─'))
+            .expect("the rule under the header")
+    };
+    let resting_rule = rule_below(&terminal);
+
+    type_text(&mut helper, "ls");
+    helper.handle_event(key(KeyCode::Enter));
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    dump_screen(&terminal);
+    assert_eq!(row_text(&terminal, input_row + 1).trim(), "", "a gap");
+    assert!(row_text(&terminal, input_row + 2).contains("round912/"));
+    assert_eq!(rule_below(&terminal), resting_rule + 2);
+
+    helper.dir_terminal.clear_output();
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    assert_eq!(rule_below(&terminal), resting_rule, "no output, no gap");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn external_command_loads_file_by_stem() {
     let root = temp_root("external");

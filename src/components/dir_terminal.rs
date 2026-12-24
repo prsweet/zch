@@ -2,8 +2,8 @@
 //!
 //! It lives in the header, under the app bar: the folder breadcrumb turns
 //! into a command line in place, and command output (`ls`, completions,
-//! errors) takes the row beneath it — never the run console, so a directory
-//! listing can't be mistaken for a verdict. `mkdir` and `rm` are the
+//! errors) takes a row beneath it, one blank row down — never the run
+//! console, so a directory listing can't be mistaken for a verdict. `mkdir` and `rm` are the
 //! exception: they change the disk, so their result is a notice for the
 //! console, like "config saved".
 
@@ -27,6 +27,9 @@ use unicode_width::UnicodeWidthStr;
 use crate::components::{icons, motion, status::Tone, theme, ui};
 
 const HISTORY_LIMIT: usize = 200;
+/// Blank rows between the command line and its output, so a listing never
+/// reads as part of what is being typed. Kept in the compact layout too.
+const OUTPUT_GAP: u16 = 1;
 /// How long the path acknowledges a directory change.
 pub const PATH_GLOW: Duration = Duration::from_millis(1200);
 
@@ -129,15 +132,19 @@ impl DirTerminal {
         self.output = None;
     }
 
-    /// Rows the path bar takes: the path, plus one while a command has output.
+    /// Rows the path bar takes: the path, plus the gap and the output row
+    /// while a command has output.
     pub fn input_height(&self) -> u16 {
-        1 + u16::from(self.output.is_some())
+        match self.output {
+            Some(_) => 1 + OUTPUT_GAP + 1,
+            None => 1,
+        }
     }
 
     /// The path row of the header. Idle, it is a breadcrumb of the folder
     /// new problems are saved to (`~ › cp › round912`, the current folder
     /// brightest); with `d` it becomes a command line in place, the
-    /// breadcrumb pinned to the right. Output takes the row beneath.
+    /// breadcrumb pinned to the right. Output sits below it, past the gap.
     pub fn draw_input(&mut self, frame: &mut Frame, area: Rect, is_active: bool, now: Instant) {
         if area.height == 0 {
             return;
@@ -189,11 +196,11 @@ impl DirTerminal {
             );
         }
 
-        if area.height > 1
+        if area.height > 1 + OUTPUT_GAP
             && let Some(output) = &self.output
         {
             let output_row = Rect {
-                y: area.y + 1,
+                y: row.bottom() + OUTPUT_GAP,
                 ..row
             };
             frame.render_widget(

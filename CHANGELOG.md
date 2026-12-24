@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The directory console (`d`) leaves a blank row between the command line and its output.
+
 ## 3.2.0
 
 - A "what's new" sheet: press `n` to read the changelog, scrolling with the arrow keys, `PgUp`/`PgDn` or the wheel. It also opens once the first time you run a new version, and never on a fresh install.
