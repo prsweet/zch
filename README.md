@@ -118,6 +118,7 @@ And these keys to `~/.config/zed/keymap.json`:
 | --- | --- |
 | `r` | compile and run every case |
 | `a` / `e` / `x` | add / edit / delete cases |
+| `o` | go back to the original samples |
 | `s` | submit to Codeforces |
 | `d` | directory console (`cd`, `ls`, `pwd`, `mkdir`, `rm`) |
 | `c` | config: language, compile flags, theme |
@@ -126,6 +127,8 @@ And these keys to `~/.config/zed/keymap.json`:
 | `Esc` | cancel a running test |
 | `Ctrl-H` | keys for the current mode |
 | `q` | quit |
+
+After you move or rename a problems folder, run `zch sync` in it to link the files with your saved cases again.
 
 The bottom line always shows the keys for the mode you are in. Editing, interactive sessions, mouse support and the limits on large output are covered in [docs/usage.md](docs/usage.md).
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Each folder keeps its own cases. Files with the same name in different folders no longer share cases or a URL, so a submission cannot go to the wrong problem.
+- Importing a problem again keeps the cases you added or edited. It opens the file and loads what you saved.
+- `o` goes back to the original samples, after asking.
+- A problem you already have in another folder starts from its original samples when you open its file.
+- `zch sync [folder]` finds your cases again after a folder was moved or renamed, and converts cases saved by older versions.
+- `zch send` for the file that is already open keeps unsaved edits and the verdicts on screen, and `zch send r` runs what is on screen.
+
 ## 3.2.0
 
 - A "what's new" sheet: press `n` to read the changelog, scrolling with the arrow keys, `PgUp`/`PgDn` or the wheel. It also opens once the first time you run a new version, and never on a fresh install.

@@ -12,6 +12,7 @@ The bottom line of the screen always shows the keys for the mode you are in, and
 | `a` | add a case |
 | `e` | edit cases |
 | `x` | delete a case |
+| `o` | go back to the original samples; asks first |
 | `s` | submit to Codeforces |
 | `n` | what's new: the changelog, also shown once after an upgrade |
 | `d` | directory console: `cd <path>`, `ls`, `pwd`, `mkdir <path>`, `rm [-r] [-f] <path>` |
@@ -36,6 +37,19 @@ Accepted cases fold to their header; click `+` / `-` on a header to fold or unfo
 ### Deleting
 
 `x` expands every case and marks the selected one in red. `Tab` / `Shift+Tab` choose the case, `Enter` opens a confirmation showing its input and expected output, and `Enter` again deletes it. `Backspace` goes back and `Esc` cancels.
+
+### Original samples
+
+zch keeps the samples as they were received beside your own cases. `o` replaces your cases with those samples, after a sheet that says how many of each there are: `Enter` replaces, `Esc` keeps. The key is only offered when your cases differ from the samples.
+
+For cases saved by an older version the originals are unknown. Import the problem again to fill them in; your cases stay.
+
+### Where cases belong
+
+Cases are saved per folder and file name, so two files named `A.cpp` in different folders are two problems.
+
+- Importing a problem again opens its file and loads your saved cases. If the site's samples have changed, the console says so and your cases stay.
+- Opening a file that has no cases yet uses the ones an older version saved under its name. If there are none, it looks for another folder with the same `// URL:` and starts from the original samples there.
 
 ## Mouse
 
@@ -77,7 +91,7 @@ Only one run is active at a time. Editing, deleting or receiving a new problem c
 
 As you type, the command word takes the theme's colour when the console knows it and its red when it doesn't, like the fish shell. `Tab` completes and cycles through matches, and `↑` / `↓` recall earlier commands. New problems are saved in the current directory.
 
-Problems whose names clean up to the same filename (`A. Sum` exists in every contest) get a short suffix from their URL, so their tests and binaries never overwrite each other.
+Problems in one folder whose names clean up to the same filename (`A. Sum` exists in every contest) get a short suffix from their URL. In different folders both keep the plain name.
 
 ## From Zed or a script
 
@@ -87,3 +101,27 @@ zch send s /path/to/Problem.cpp   # load the file and open the submit confirmati
 ```
 
 `zch send` talks to the running dashboard and prints the real result, or the reason it was refused.
+
+If the file is already open in zch, `zch send` keeps what is on screen, unsaved edits included, and runs that. Sending `r` while it runs starts the run over.
+
+## After moving a folder
+
+Saved cases are tied to the folder a file is in. After you move or rename a folder, link them again:
+
+```bash
+zch sync            # the current folder and everything in it
+zch sync ~/cp       # another folder
+```
+
+```
+linked 12 · already fine 40 · skipped 1
+  /Users/me/cp/scratch.cpp — no URL
+```
+
+- Files are matched by their `// URL:` header, never by name.
+- Cases you edited at the new place are never replaced.
+- When several old copies of a problem have different cases, zch skips it and lists it.
+- Cases saved by older versions are converted. The old files stay.
+- Hidden folders, `Library`, `node_modules`, `target` and symlinked folders are not searched.
+
+A zch that is already running does not see the change for the problem it has open. Quit it before you sync, or open another file and come back.

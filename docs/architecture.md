@@ -8,7 +8,7 @@ src/
   error.rs             — shared error type
   helper/              — all UI state, owned by the main thread
     run.rs             — running cases, verdicts, the run summary
-    cases.rs           — adding, editing, deleting and saving cases
+    cases.rs           — adding, editing, deleting, reverting and saving cases
     submit.rs          — the submit sheet and each submission's progress
     problem.rs         — the loaded problem, `zch send` replies
     session.rs         — interactive programs for problems without samples
@@ -31,7 +31,9 @@ src/
     runner.rs          — compile cache, runs with timing and memory
     checker.rs         — token / line / float / custom output checking
     submitter/         — Safari AppleScript automation, 403 / CAPTCHA handling
-    fs_ops.rs          — boilerplate, test database, config, binary pruning
+    case_store.rs      — saved cases: one entry per folder and problem
+    sync.rs            — `zch sync`: relinking cases after a folder moved
+    fs_ops.rs          — boilerplate, source files, config, binary pruning
 ```
 
 Everything runs on one channel. The UI thread owns all state; the receiver, runner and submitter workers only exchange `PassingCommand` messages with it, and no worker holds a handle to another.
