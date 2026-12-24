@@ -8,14 +8,10 @@ pub(in crate::helper) const HELP_KEY: &str = "Ctrl-H";
 
 /// Nerd Font powerline arrow: closes the mode segment into the console.
 const SEGMENT_END: &str = "\u{e0b0}";
-/// Blank rows above and below the header's content.
-pub(super) const HEADER_PAD: u16 = 1;
-/// Blank rows between the app bar and the folder row.
-pub(super) const HEADER_GAP: u16 = 1;
 
 /// Rows the header takes around `path_rows` of folder and command output.
-pub(super) const fn header_rows(path_rows: u16) -> u16 {
-    HEADER_PAD * 2 + 1 + HEADER_GAP + path_rows
+pub(super) fn header_rows(path_rows: u16) -> u16 {
+    frame_spacing().header_rows(path_rows)
 }
 
 impl Helper {
@@ -25,15 +21,16 @@ impl Helper {
     /// band rather than two bars and a rule.
     pub(in crate::helper) fn draw_header(&mut self, frame: &mut Frame, area: Rect, now: Instant) {
         ui::fill(frame, area, theme::surface());
+        let spacing = frame_spacing();
         let app_bar = Rect {
-            y: area.y + HEADER_PAD,
+            y: area.y + spacing.header_pad,
             height: 1,
             ..area
         };
         self.draw_app_bar(frame, inset(app_bar), now);
         let path = Rect {
-            y: app_bar.bottom() + HEADER_GAP,
-            height: area.height.saturating_sub(HEADER_PAD * 2 + 1 + HEADER_GAP),
+            y: app_bar.bottom() + spacing.header_gap,
+            height: area.height.saturating_sub(spacing.header_rows(0)),
             ..area
         };
         let directory = self.input_mode == InputMode::Directory;

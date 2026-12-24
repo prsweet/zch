@@ -120,7 +120,7 @@ And these keys to `~/.config/zed/keymap.json`:
 | `a` / `e` / `x` | add / edit / delete cases |
 | `s` | submit to Codeforces |
 | `d` | directory console (`cd`, `ls`, `pwd`, `mkdir`, `rm`) |
-| `c` | config: language, compile flags, theme |
+| `c` | config: language, compile flags, theme, compact layout, editor |
 | `m` | message history |
 | `n` | what's new: the changelog |
 | `Esc` | cancel a running test |
@@ -131,7 +131,7 @@ The bottom line always shows the keys for the mode you are in. Editing, interact
 
 ## Configuration
 
-Press `c` to choose the language, add compile flags (`-O2`, `-std=c++20`, …) and pick a theme. Everything is saved to `~/.zch/config.json`, which also sets the output checker and a time-limit multiplier:
+Press `c` to choose the language, add compile flags (`-O2`, `-std=c++20`, …), pick a theme, turn on the compact layout, or set the editor command. Compact drops the blank rows, so more cases fit in a small split. Everything is saved to `~/.zch/config.json`, which also sets the output checker and a time-limit multiplier:
 
 ```json
 {

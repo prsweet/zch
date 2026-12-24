@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A compact layout for small splits: turn on `compact` in the config sheet (`c`). It drops the blank rows, so a small case takes 6 rows instead of 11 and folded cases stack.
+- If the config can't be saved, the previewed theme goes back to the saved one.
 - The directory console (`d`) leaves a blank row between the command line and its output.
 
 ## 3.2.0

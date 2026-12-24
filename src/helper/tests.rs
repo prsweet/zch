@@ -1850,6 +1850,208 @@ fn a_blank_row_sits_between_the_console_input_and_its_output() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A helper with an accepted, a wrong-answer and a runtime-error case, and
+/// one submission out.
+fn judged_helper(work: PathBuf, fs_ops: &FsOps) -> Helper {
+    let mut helper = Helper::new(work, fs_ops);
+    let mut problem = sample_problem();
+    problem.test_cases.push(ReceivingTestCase {
+        input: "3\n1 2 3".into(),
+        expected_output: "6".into(),
+    });
+    helper.new_problem(problem);
+    stream(
+        &mut helper,
+        vec![
+            success("3\n", 4, true),
+            success("0\n", 9, false),
+            Verdict::RuntimeError {
+                error: "killed by SIGSEGV — invalid memory access".into(),
+                stdout: "1".into(),
+            },
+        ],
+    );
+    helper.handle_event(key(KeyCode::Char('s')));
+    helper.handle_event(key(KeyCode::Enter));
+    helper
+}
+
+/// `ZCH_DUMP=1 cargo test compact_shows -- --nocapture` prints the normal
+/// and then the compact layout at each size.
+#[test]
+fn compact_shows_more_of_the_cases_and_keeps_every_area_in_place() {
+    let root = temp_root("compact");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(work.join("round912")).unwrap();
+    std::fs::write(work.join("A.cpp"), "").unwrap();
+    let mut helper = judged_helper(work, &fs_ops);
+    helper.handle_event(key(KeyCode::Char('d')));
+
+    // The minimum, a narrow split, and a wide window.
+    let minimum = (crate::components::splash::MIN_WIDTH, 23);
+    for (width, height) in [minimum, (60, 30), (110, 35)] {
+        let mut rows = Vec::new();
+        for compact in [false, true] {
+            density::set_compact(compact);
+            helper.dir_terminal.clear_output();
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            dump_screen(&terminal);
+            let screen = screen_text(&terminal);
+            assert!(!screen.contains("too small"), "{screen}");
+            assert!(screen.contains("Submissions"), "{screen}");
+            assert!(row_text(&terminal, height - 1).contains("help"), "{screen}");
+            rows.push(helper.tc_list.testcases[1].row_height());
+
+            let buffer = terminal.backend().buffer();
+            for tc in &helper.tc_list.testcases {
+                let boxes = [tc.input_box.rect, tc.expected_box.rect, tc.got_box.rect];
+                for (rect, text) in boxes.into_iter().zip(tc.text_regions()) {
+                    if !rect.is_empty() {
+                        assert_eq!(buffer[(rect.x, rect.y)].symbol(), "▐", "{rect:?}\n{screen}");
+                    }
+                    assert_eq!(text.intersection(rect), text, "text stays in its box");
+                }
+            }
+
+            type_text(&mut helper, "ls");
+            helper.handle_event(key(KeyCode::Enter));
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            dump_screen(&terminal);
+            let listing = (0..height)
+                .find(|y| row_text(&terminal, *y).contains("round912/"))
+                .expect("the listing");
+            assert_eq!(row_text(&terminal, listing - 1).trim(), "", "ls gap");
+        }
+        assert_eq!(rows, [11, 6], "rows of a one-line case");
+    }
+
+    // At 60 by 30 the last case's output is on screen only when compact.
+    helper.handle_event(key(KeyCode::Esc));
+    helper.dir_terminal.clear_output();
+    for compact in [false, true] {
+        density::set_compact(compact);
+        let mut terminal = Terminal::new(TestBackend::new(60, 30)).unwrap();
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        let screen = screen_text(&terminal);
+        assert_eq!(screen.contains("killed by SIGSEGV"), compact, "{screen}");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A case scrolled half off screen keeps selectable text exactly where its
+/// text is, down to the row at the edge of the list.
+#[test]
+fn text_areas_follow_a_half_scrolled_case() {
+    let root = temp_root("half_scrolled");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    let mut helper = judged_helper(work, &fs_ops);
+    density::set_compact(true);
+    for tc in &mut helper.tc_list.testcases {
+        tc.collapsed = false;
+    }
+
+    let mut terminal = Terminal::new(TestBackend::new(60, 23)).unwrap();
+    let body_height = {
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        helper.tc_list.available_height
+    };
+    let total: usize = helper
+        .tc_list
+        .testcases
+        .iter()
+        .map(TestCase::row_height)
+        .sum();
+    assert!(total > body_height, "the list must scroll");
+    for scroll in 0..=total - body_height {
+        // The wheel path, so the draw does not scroll back.
+        helper.tc_list.scroll_row = scroll;
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        let screen = screen_text(&terminal);
+        let buffer = terminal.backend().buffer();
+        let list_rows = 3..3 + body_height as u16;
+        for tc in &helper.tc_list.testcases {
+            for (pane, text) in [&tc.input_box, &tc.expected_box, &tc.got_box]
+                .into_iter()
+                .zip(tc.text_regions())
+            {
+                if pane.rect.is_empty() {
+                    continue;
+                }
+                // Every visible row but the floor belongs to the text.
+                let floor = (pane.rect.top()..pane.rect.bottom())
+                    .filter(|y| buffer[(pane.rect.x, *y)].symbol() == "▝")
+                    .count() as u16;
+                assert_eq!(text.height, pane.rect.height - floor, "{scroll}\n{screen}");
+                assert!(
+                    text.is_empty()
+                        || (list_rows.contains(&text.y) && text.bottom() <= list_rows.end),
+                    "{text:?} leaves the list\n{screen}"
+                );
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The compact setting previews live, is saved with the sheet, applies at
+/// startup, and goes back when the config cannot be written.
+#[test]
+fn compact_previews_saves_and_goes_back_when_it_cannot_save() {
+    let root = temp_root("compact_config");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    let is_compact = || density::pick(false, true);
+    let to_compact_field = |helper: &mut Helper| {
+        helper.handle_event(key(KeyCode::Char('c')));
+        for _ in 0..3 {
+            helper.handle_event(key(KeyCode::Tab));
+        }
+    };
+
+    let mut helper = Helper::new(work.clone(), &fs_ops);
+    assert!(!is_compact(), "off until it is asked for");
+    to_compact_field(&mut helper);
+    helper.handle_event(key(KeyCode::Right));
+    assert!(is_compact(), "previewed while the sheet is open");
+    // The whole sheet fits at the minimum size, in the layout it previews.
+    let (width, height) = (crate::components::splash::MIN_WIDTH, 23);
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    dump_screen(&terminal);
+    let screen = screen_text(&terminal);
+    for text in ["‹ on ›", "theme", "editor", "submits as Codeforces"] {
+        assert!(screen.contains(text), "{text} missing:\n{screen}");
+    }
+    helper.handle_event(key(KeyCode::Esc));
+    assert!(fs_ops.load_config().0.compact, "saved");
+
+    density::set_compact(false);
+    let mut helper = Helper::new(work, &fs_ops);
+    assert!(is_compact(), "applied at startup");
+
+    // A folder where the config file goes makes the save fail.
+    to_compact_field(&mut helper);
+    helper.handle_event(key(KeyCode::Char(' ')));
+    helper.handle_event(key(KeyCode::BackTab));
+    helper.handle_event(key(KeyCode::Right));
+    assert!(!is_compact());
+    std::fs::remove_file(root.join("config.json")).unwrap();
+    std::fs::create_dir_all(root.join("config.json/taken")).unwrap();
+    helper.handle_event(key(KeyCode::Esc));
+    assert_eq!(helper.status.tone(), Some(Tone::Error));
+    assert!(is_compact(), "back to what is on disk");
+    assert_eq!(theme::active(), theme::ThemeName::Prsweet);
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn external_command_loads_file_by_stem() {
     let root = temp_root("external");

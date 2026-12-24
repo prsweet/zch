@@ -47,15 +47,54 @@ pub(super) use motion::Motion;
 use motion::Sheet;
 
 use crate::components::{
-    dir_terminal::PATH_GLOW, motion as anim, scrollbar, splash, status::format_elapsed,
+    density, dir_terminal::PATH_GLOW, motion as anim, scrollbar, splash, status::format_elapsed,
     tc_list::ListLook, testcase::CaseFocus, ui,
 };
 
-/// The padded header, rule and gap above the body; gap, rule and console
-/// below it.
-const CHROME_ROWS: u16 = chrome::header_rows(1) + 5;
-/// Blank rows between the submissions, when there are any, and the console.
-const FOOTER_PAD: u16 = 1;
+/// The blank rows of the frame around the body, which depend on the density
+/// setting. [`frame_spacing`] is the one in use.
+struct FrameSpacing {
+    /// Above and below the header's content.
+    header_pad: u16,
+    /// Between the app bar and the folder row.
+    header_gap: u16,
+    /// Between the body and the rules above and below it.
+    body_gap: u16,
+    /// Between the submissions, when there are any, and the console.
+    footer_pad: u16,
+}
+
+const NORMAL: FrameSpacing = FrameSpacing {
+    header_pad: 1,
+    header_gap: 1,
+    body_gap: 1,
+    footer_pad: 1,
+};
+
+/// The rules and the header's own colour already part these blocks.
+const COMPACT: FrameSpacing = FrameSpacing {
+    header_pad: 0,
+    header_gap: 0,
+    body_gap: 0,
+    footer_pad: 0,
+};
+
+/// The spacing the frame is laid out with now.
+fn frame_spacing() -> &'static FrameSpacing {
+    density::pick(&NORMAL, &COMPACT)
+}
+
+impl FrameSpacing {
+    /// Rows the header takes around `path_rows` of folder and command output.
+    const fn header_rows(&self, path_rows: u16) -> u16 {
+        self.header_pad * 2 + 1 + self.header_gap + path_rows
+    }
+}
+
+/// The header, rule and gap above the body; gap, rule and console below it.
+/// The minimum size comes from the normal layout in both densities, so
+/// turning compact off can never leave the terminal too small.
+const CHROME_ROWS: u16 = NORMAL.header_rows(1) + NORMAL.body_gap * 2 + 3;
 const MIN_WIDTH: u16 = splash::MIN_WIDTH;
 const MIN_HEIGHT: u16 = splash::MIN_HEIGHT + CHROME_ROWS;
 
@@ -80,24 +119,25 @@ fn regions(area: Rect, header_rows: u16, submission_rows: u16) -> Regions {
         width: area.width,
         height,
     };
+    let spacing = frame_spacing();
     let header = row(area.y, header_rows);
     let rule = row(header.bottom(), 1);
-    let body_top = rule.bottom() + 1;
+    let body_top = rule.bottom() + spacing.body_gap;
     let console = row(area.bottom() - 1, 1);
     // The footer, bottom up: the console, then the rule right above it.
     // Submissions open a block between the two: a title row right under
-    // the rule, one row each, and a blank row above the console. Keep at
+    // the rule, one row each, and the padding above the console. Keep at
     // least a few body rows: submission rows give way first, the title
     // stays while any row does.
-    // Above the block: 4 body rows, a quiet row, the rule, the title row
+    // Above the block: 4 body rows, the quiet row, the rule, the title row
     // and the padding.
     let room = console
         .y
-        .saturating_sub(body_top + 4 + 1 + 1 + 1 + FOOTER_PAD);
+        .saturating_sub(body_top + 4 + spacing.body_gap + 1 + 1 + spacing.footer_pad);
     let submission_rows = submission_rows.min(room);
     let (submissions, footer_rule) = if submission_rows > 0 {
         let block = submission_rows + 1;
-        let submissions = row(console.y - FOOTER_PAD - block, block);
+        let submissions = row(console.y - spacing.footer_pad - block, block);
         (submissions, row(submissions.y - 1, 1))
     } else {
         (row(console.y, 0), row(console.y - 1, 1))
@@ -106,7 +146,7 @@ fn regions(area: Rect, header_rows: u16, submission_rows: u16) -> Regions {
         x: area.x + ui::GUTTER,
         y: body_top,
         width: area.width.saturating_sub(ui::GUTTER * 2),
-        height: footer_rule.y.saturating_sub(body_top + 1),
+        height: footer_rule.y.saturating_sub(body_top + spacing.body_gap),
     };
     Regions {
         header,
@@ -349,6 +389,21 @@ mod tests {
             "a title and two rows"
         );
         assert_eq!(r.footer_rule.y, 24, "the title sits right under the rule");
+    }
+
+    #[test]
+    fn compact_gives_every_blank_row_to_the_body() {
+        density::set_compact(true);
+        let r = regions(Rect::new(0, 0, 60, 30), chrome::header_rows(1), 2);
+        assert_eq!(r.header.height, 2, "the app bar and the folder");
+        assert_eq!(r.rule.y, 2);
+        assert_eq!(r.body.y, 3);
+        assert_eq!(r.body.bottom(), r.footer_rule.y);
+        assert_eq!(r.footer_rule.bottom(), r.submissions.y);
+        assert_eq!(r.submissions.bottom(), r.console.y);
+
+        let tight = regions(Rect::new(0, 0, 60, 12), 4, 4);
+        assert!(tight.body.height >= 4, "{tight:?}");
     }
 
     #[test]

@@ -176,8 +176,11 @@ impl Helper {
                         self.input_mode = InputMode::Normal;
                         if saved {
                             theme::set(config.theme);
+                            density::set_compact(config.compact);
                             self.status.success("config saved");
                         } else {
+                            // Nothing was saved, so nothing stays previewed.
+                            self.config_menu.revert_preview();
                             self.status
                                 .error("cannot save the config — is ~/.zch writable?");
                         }

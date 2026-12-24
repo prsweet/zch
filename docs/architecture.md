@@ -18,10 +18,11 @@ src/
     view/              — everything drawn (chrome, sheets, transcript, motion)
   components/          — ratatui widgets
     theme.rs           — the four palettes, as semantic colour roles
+    density.rs         — the normal / compact switch the layouts read
     ui.rs              — shared primitives: rows, keycaps, sheets, cut-text registry
     tc_list.rs         — the scrolling case list
     testcase.rs        — one case: header, input / expected / got boxes, diff
-    config.rs          — language, flag tags, theme
+    config.rs          — language, flag tags, theme, compact, editor
     dir_terminal.rs    — the cd / ls / pwd console
     status.rs          — the console line and the message vocabulary
     motion.rs          — eased, time-based transitions

@@ -12,7 +12,10 @@
 
 use std::time::Instant;
 
-use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use ratatui::{
+    crossterm::event::{MouseButton, MouseEvent, MouseEventKind},
+    layout::Rect,
+};
 use ratatui_textarea::TextArea;
 
 use crate::components::{VisualState, motion, theme};
@@ -165,6 +168,8 @@ pub struct TestCase {
     pub input_box: VisualState,
     pub expected_box: VisualState,
     pub got_box: VisualState,
+    /// The text inside each box (input, expected, got), as drawn last frame.
+    text_areas: [Rect; 3],
     pub collapse_toggle_area: VisualState,
     pub area: VisualState,
     pub verdict: CaseVerdict,
@@ -200,6 +205,7 @@ impl TestCase {
             got_box: VisualState::new(),
             expected_box: VisualState::new(),
             input_box: VisualState::new(),
+            text_areas: [Rect::default(); 3],
             collapse_toggle_area: VisualState::new(),
             area: VisualState::new(),
             verdict: CaseVerdict::Pending,

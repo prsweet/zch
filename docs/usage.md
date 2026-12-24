@@ -15,7 +15,7 @@ The bottom line of the screen always shows the keys for the mode you are in, and
 | `s` | submit to Codeforces |
 | `n` | what's new: the changelog, also shown once after an upgrade |
 | `d` | directory console: `cd <path>`, `ls`, `pwd`, `mkdir <path>`, `rm [-r] [-f] <path>` |
-| `c` | config: language, compile flags, theme |
+| `c` | config: language, compile flags, theme, compact layout, editor |
 | `m` | messages: everything the console said this session |
 | `Esc` | cancel a running test |
 | `Ctrl-H` | keys for the current mode |
@@ -24,6 +24,8 @@ The bottom line of the screen always shows the keys for the mode you are in, and
 ## Cases
 
 Each case has a header with its number, the verdict in the middle, and time and memory on the right. Below it sit three boxes: **input**, **expected** and **got**. The got box is framed in the verdict's colour, and for a wrong answer the characters that differ from the expected output are marked.
+
+To fit more cases on screen, turn on [compact](configuration.md#compact) in the config sheet.
 
 Accepted cases fold to their header; click `+` / `-` on a header to fold or unfold it by hand.
 
@@ -75,7 +77,7 @@ Only one run is active at a time. Editing, deleting or receiving a new problem c
 
 `rm` deletes for good; nothing goes to the Trash. Files go at once. A folder needs `-r`, and then a sheet shows what will go and how many items are inside: `Enter` removes, `Esc` keeps. `rm` refuses your home folder and any folder that holds the current one (`.`, `..`, `/`), and if any path is wrong it removes nothing; `-f` skips missing paths instead. Paths with spaces aren't supported by `rm`.
 
-As you type, the command word takes the theme's colour when the console knows it and its red when it doesn't, like the fish shell. `Tab` completes and cycles through matches, and `↑` / `↓` recall earlier commands. New problems are saved in the current directory.
+As you type, the command word takes the theme's colour when the console knows it and its red when it doesn't, like the fish shell. `Tab` completes and cycles through matches, and `↑` / `↓` recall earlier commands. Output such as an `ls` listing shows below the command line, one blank row down. New problems are saved in the current directory.
 
 Problems whose names clean up to the same filename (`A. Sum` exists in every contest) get a short suffix from their URL, so their tests and binaries never overwrite each other.
 
