@@ -30,7 +30,7 @@ src/
     receiver.rs        — Competitive Companion listener (:10043) and the command API
     runner.rs          — compile cache, runs with timing and memory
     checker.rs         — token / line / float / custom output checking
-    submitter.rs       — Safari AppleScript automation, 403 / CAPTCHA handling
+    submitter/         — Safari AppleScript automation, 403 / CAPTCHA handling
     fs_ops.rs          — boilerplate, test database, config, binary pruning
 ```
 
