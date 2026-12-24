@@ -443,6 +443,7 @@ mod tests {
             test_cases: Vec::new(),
             code_file,
             checker: None,
+            original: None,
         };
 
         let (main_tx, main_rx) = channel();
@@ -499,6 +500,7 @@ mod tests {
             test_cases: Vec::new(),
             code_file,
             checker: None,
+            original: None,
         };
 
         let (main_tx, main_rx) = channel();
@@ -562,6 +564,7 @@ mod tests {
             test_cases: Vec::new(),
             code_file,
             checker: None,
+            original: None,
         };
 
         let (main_tx, main_rx) = channel();
@@ -646,6 +649,7 @@ mod tests {
             test_cases: Vec::new(),
             code_file,
             checker: None,
+            original: None,
         };
 
         let (main_tx, main_rx) = channel();

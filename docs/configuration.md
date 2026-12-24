@@ -64,7 +64,7 @@ Everything is saved to `~/.zch/config.json`. Fields you can also edit by hand:
 | `{ "mode": "float", "epsilon": 1e-6 }` | numbers are within `epsilon`, absolute or relative |
 | `{ "mode": "custom", "command": "./check" }` | the command, run as `<command> <input> <output> <answer>`, exits with 0 |
 
-A problem can override the checker in its saved test file under `~/.zch/.tc/`.
+A problem can override the checker: add a `checker` field to its saved file in `~/.zch/.tc/`. The file is named `<name>__<folder hash>.json`, and its `code_file` says which source file it belongs to. The override is read when the file is opened with `zch send`, and it stays when you import the problem again.
 
 ## Files
 
@@ -72,7 +72,8 @@ A problem can override the checker in its saved test file under `~/.zch/.tc/`.
 | --- | --- |
 | `~/.zch/config.json` | settings |
 | `~/.zch/boilerplate.cpp`, `.py`, `.java` | the template a new problem's file starts from |
-| `~/.zch/.tc/` | saved test cases for each problem |
+| `~/.zch/.tc/<name>__<folder hash>.json` | one problem in one folder: your cases (`tests`), the samples as received (`original`), its URL and source file |
+| `~/.zch/.tc/<name>.json` | cases saved by version 3.2 or older; read when a file has no cases of its own yet, never changed |
 
 ## Environment variables
 

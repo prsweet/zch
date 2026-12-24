@@ -1,6 +1,7 @@
 //! Adding, editing and deleting test cases, and saving them.
 
 use super::*;
+use crate::core::{ReceivingTestCase, case_store::same_cases};
 
 impl Helper {
     pub fn cmd_add(&mut self) -> bool {
@@ -88,6 +89,62 @@ impl Helper {
         }
     }
 
+    /// The received samples, when they are known and are not what the cases
+    /// are now: the only time going back to them does something.
+    pub(super) fn originals_to_restore(&self) -> Option<&[ReceivingTestCase]> {
+        let problem = self.active_problem.as_ref()?;
+        let original = problem.original.as_deref()?;
+        (!same_cases(original, &problem.test_cases)).then_some(original)
+    }
+
+    /// `o` asks before the original samples replace the user's cases.
+    pub fn cmd_revert(&mut self) {
+        let Some(problem) = &self.active_problem else {
+            self.status.warn(RunRefusal::NoProblem.message());
+            return;
+        };
+        if problem.original.is_none() {
+            self.status
+                .warn("original samples unknown — import the problem again");
+        } else if self.originals_to_restore().is_none() {
+            self.status.info("these are already the original samples");
+        } else {
+            self.input_mode = InputMode::ConfirmRevert;
+        }
+    }
+
+    /// The confirmed half of going back to the originals.
+    pub(super) fn revert_to_originals(&mut self) {
+        self.input_mode = InputMode::Normal;
+        let Some(original) = self.originals_to_restore().map(<[_]>::to_vec) else {
+            return;
+        };
+        // The runner must not write verdicts into cases it did not run.
+        self.cancel_run();
+        self.stop_session();
+        self.session = None;
+        self.last_run = None;
+        self.show_cases(&original);
+        if self.sync_problem_tests() {
+            let count = original.len();
+            self.status.success(match count {
+                0 => "back to no samples".to_string(),
+                1 => "back to the 1 original sample".to_string(),
+                n => format!("back to the {n} original samples"),
+            });
+        }
+    }
+
+    /// Replace the case list, without any verdicts.
+    pub(super) fn show_cases(&mut self, cases: &[ReceivingTestCase]) {
+        self.tc_list.clear();
+        for case in cases {
+            self.tc_list
+                .testcases
+                .push(TestCase::new(&case.input, &case.expected_output));
+        }
+    }
+
     /// Nothing may stay hidden behind a collapsed card while editing — the
     /// user has to be able to see every case they are editing.
     pub(super) fn expand_all_cases(&mut self) {
@@ -119,11 +176,11 @@ impl Helper {
         }
     }
 
-    pub(super) fn current_test_cases(&self) -> Vec<crate::core::ReceivingTestCase> {
+    pub(super) fn current_test_cases(&self) -> Vec<ReceivingTestCase> {
         self.tc_list
             .testcases
             .iter()
-            .map(|tc| crate::core::ReceivingTestCase {
+            .map(|tc| ReceivingTestCase {
                 input: tc.inp_content.lines().join("\n"),
                 expected_output: tc.exp_content.lines().join("\n"),
             })
@@ -137,7 +194,7 @@ impl Helper {
         };
         problem.test_cases = test_cases;
         let snapshot = problem.clone();
-        if let Err(e) = self.fs_ops.save_tc_file(&snapshot) {
+        if let Err(e) = self.fs_ops.save_cases(&snapshot) {
             self.status.error(format!("cannot save the cases — {e}"));
             return false;
         }

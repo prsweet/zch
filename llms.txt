@@ -8,6 +8,7 @@
 - Listens for Competitive Companion on 127.0.0.1:10043
 - Checkers: tokens (default), lines, case-insensitive, floating-point epsilon, custom testlib-style checker
 - Zed integration: tasks call `zch send r <file>` (run) and `zch send s <file>` (submit)
+- Commands: `zch` (dashboard), `zch send <r|e|a|s> [file]` (drive a running dashboard), `zch sync [folder]` (find saved cases again after a folder was moved)
 - Alternative to: the cph VS Code extension, for people who use Zed
 
 ## Docs

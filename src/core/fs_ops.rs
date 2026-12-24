@@ -83,86 +83,6 @@ impl FsOps {
         }
     }
 
-    /// The stem used for this problem's `.json`, binary, and source file.
-    ///
-    /// Sanitized names alone are not unique: `A. Sum` exists in every contest,
-    /// so two problems would share (and overwrite) the same state. When the
-    /// plain stem already belongs to a different URL, append a short stable
-    /// hash of that URL. Re-receiving the same problem reuses its suffix.
-    pub fn claim_problem_stem(&self, name: &str, url: &str, code_dir: &Path) -> String {
-        let base = Self::sanitize_name(name);
-
-        // Anonymous payloads have no URL to tell them apart, so a second task
-        // with the same name must get its own numbered stem rather than
-        // overwriting the first. Two different anonymous tasks are not
-        // duplicates, even when their names match.
-        if url.is_empty() {
-            if !self.stem_taken(&base, code_dir) {
-                return base;
-            }
-            for counter in 2.. {
-                let candidate = format!("{base}__{counter}");
-                if !self.stem_taken(&candidate, code_dir) {
-                    return candidate;
-                }
-            }
-        }
-
-        if !self.stem_conflicts(&base, url, code_dir) {
-            return base;
-        }
-
-        let suffix = short_hash(url);
-        let candidate = format!("{base}__{suffix}");
-        if !self.stem_conflicts(&candidate, url, code_dir) {
-            return candidate;
-        }
-
-        // Same URL hash but a different stored problem (should be impossible
-        // unless files were copied by hand): keep looking for a free slot.
-        for counter in 2.. {
-            let candidate = format!("{base}__{suffix}_{counter}");
-            if !self.stem_conflicts(&candidate, url, code_dir) {
-                return candidate;
-            }
-        }
-        unreachable!()
-    }
-
-    fn stem_taken(&self, stem: &str, code_dir: &Path) -> bool {
-        if self.tc_dir.join(format!("{stem}.json")).exists()
-            || self.binary_dir.join(stem).exists()
-            || code_dir.join(format!("{stem}.class")).exists()
-        {
-            return true;
-        }
-        ["cpp", "py", "java"]
-            .iter()
-            .any(|ext| code_dir.join(format!("{stem}.{ext}")).exists())
-    }
-
-    fn stem_conflicts(&self, stem: &str, url: &str, code_dir: &Path) -> bool {
-        let json = self.tc_dir.join(format!("{stem}.json"));
-        if json.exists() {
-            return match self.load_problem_by_stem(stem) {
-                Ok(problem) => problem.url != url,
-                // A corrupt/foreign file is not ours to overwrite.
-                Err(_) => true,
-            };
-        }
-
-        for ext in ["cpp", "py", "java"] {
-            let source = code_dir.join(format!("{stem}.{ext}"));
-            if let Ok(code) = fs::read_to_string(&source)
-                && let Some(existing) = url_from_header(&code)
-                && existing != url
-            {
-                return true;
-            }
-        }
-        false
-    }
-
     fn ensure_default_boilerplate(&self) {
         let path = self.root_dir.join("boilerplate.cpp");
         if !path.exists() {
@@ -249,25 +169,6 @@ impl FsOps {
         content.push_str(&self.boilerplate(language, &problem.name));
         write_atomic(&file_path, content.as_bytes()).map_err(write_error)?;
         Ok(file_path)
-    }
-
-    /// Overwrite the test case database for a problem (`.tc/<name>.json`).
-    pub fn save_tc_file(&self, problem: &ActiveProblem) -> Result<PathBuf, AppError> {
-        let file_path = self.tc_dir.join(format!("{}.json", problem.name));
-        let content = serde_json::to_string_pretty(problem)
-            .map_err(|e| AppError::ParseError(e.to_string()))?;
-        write_atomic(&file_path, content.as_bytes()).map_err(|e| AppError::Io(e.to_string()))?;
-        Ok(file_path)
-    }
-
-    /// Load a problem database by file stem (e.g. `E_Prime_Destruction.json`).
-    pub fn load_problem_by_stem(&self, stem: &str) -> Result<ActiveProblem, AppError> {
-        let file_path = self.tc_dir.join(format!("{stem}.json"));
-        if !file_path.exists() {
-            return Err(AppError::FileNotFound(file_path));
-        }
-        let content = fs::read_to_string(&file_path).map_err(|e| AppError::Io(e.to_string()))?;
-        serde_json::from_str(&content).map_err(|e| AppError::ParseError(e.to_string()))
     }
 
     /// Delete compiled binaries older than 24h.
@@ -381,8 +282,9 @@ pub fn write_atomic(path: &Path, content: &[u8]) -> std::io::Result<()> {
     result
 }
 
-/// Stable across runs (unlike `DefaultHasher`), so a problem keeps its suffix.
-fn short_hash(input: &str) -> String {
+/// Stable across runs (unlike `DefaultHasher`), so a problem keeps its suffix and
+/// a folder keeps its saved cases.
+pub fn short_hash(input: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in input.as_bytes() {
         hash ^= u64::from(*byte);
@@ -525,6 +427,7 @@ mod tests {
             test_cases: Vec::new(),
             code_file: PathBuf::new(),
             checker: None,
+            original: None,
         };
         let missing = ops.root_dir.join("does/not/exist");
         assert!(ops.write_code_file(&problem, &missing).is_err());

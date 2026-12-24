@@ -418,6 +418,7 @@ impl Helper {
             InputMode::Editing => (format!("EDIT {}", position()), p.success),
             InputMode::DeleteSelect => (format!("DELETE {}", position()), p.error),
             InputMode::ConfirmDelete => ("DELETE".to_string(), p.error),
+            InputMode::ConfirmRevert => ("ORIGINALS".to_string(), p.warning),
             InputMode::Directory if self.dir_terminal.removal().is_some() => {
                 ("REMOVE".to_string(), p.error)
             }
@@ -482,18 +483,26 @@ impl Helper {
             {
                 vec![("Enter", "type"), ("Esc", "stop"), ("r", "restart")]
             }
-            InputMode::Normal => vec![
-                ("r", "run"),
-                ("s", "submit"),
-                ("e", "edit"),
-                ("a", "add"),
-                ("x", "delete"),
-                ("d", "directory"),
-                ("c", "config"),
-                ("m", "messages"),
-                ("n", "what's new"),
-                ("q", "quit"),
-            ],
+            InputMode::Normal => {
+                let mut keys = vec![
+                    ("r", "run"),
+                    ("s", "submit"),
+                    ("e", "edit"),
+                    ("a", "add"),
+                    ("x", "delete"),
+                ];
+                if self.originals_to_restore().is_some() {
+                    keys.push(("o", "originals"));
+                }
+                keys.extend([
+                    ("d", "directory"),
+                    ("c", "config"),
+                    ("m", "messages"),
+                    ("n", "what's new"),
+                    ("q", "quit"),
+                ]);
+                keys
+            }
             InputMode::Editing if self.adding_case => {
                 vec![("Tab", "input ⇄ expected"), ("Esc", "save")]
             }
@@ -504,6 +513,7 @@ impl Helper {
                 ("Esc", "cancel"),
             ],
             InputMode::ConfirmDelete => vec![("Enter", "delete"), ("Esc", "back")],
+            InputMode::ConfirmRevert => vec![("Enter", "replace"), ("Esc", "keep")],
             InputMode::Directory if self.dir_terminal.removal().is_some() => {
                 vec![("Enter", "remove"), ("Esc", "keep")]
             }

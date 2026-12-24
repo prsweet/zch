@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::{Language, ReceivingTestCase, UserConfig};
+use crate::core::{Language, ReceivingTestCase, UserConfig, case_store::Location};
 use ratatui::{
     Terminal,
     backend::TestBackend,
@@ -7,13 +7,13 @@ use ratatui::{
 };
 use std::process::{Command, Output};
 
-fn temp_root(tag: &str) -> PathBuf {
+pub(super) fn temp_root(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("zcph_test_{tag}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
 
-fn sample_problem() -> ActiveProblem {
+pub(super) fn sample_problem() -> ActiveProblem {
     ActiveProblem {
         name: "E Prime Destruction".into(),
         url: "https://codeforces.com/contest/2266/problem/E".into(),
@@ -30,6 +30,7 @@ fn sample_problem() -> ActiveProblem {
         ],
         code_file: PathBuf::new(),
         checker: None,
+        original: None,
     }
 }
 
@@ -41,8 +42,16 @@ fn ok_output(stdout: &str) -> Output {
     }
 }
 
+/// The cases saved for a source file.
+pub(super) fn saved_for(fs_ops: &FsOps, file: &Path) -> ActiveProblem {
+    fs_ops
+        .load_entry(&Location::of(file))
+        .expect("the file has saved cases")
+        .problem
+}
+
 /// A clean exit, already judged by the runner's checker.
-fn success(stdout: &str, time: u128, accepted: bool) -> Verdict {
+pub(super) fn success(stdout: &str, time: u128, accepted: bool) -> Verdict {
     Verdict::Success {
         output: ok_output(stdout),
         time,
@@ -52,17 +61,17 @@ fn success(stdout: &str, time: u128, accepted: bool) -> Verdict {
     }
 }
 
-fn key(code: KeyCode) -> Event {
+pub(super) fn key(code: KeyCode) -> Event {
     Event::Key(KeyEvent::new(code, KeyModifiers::NONE))
 }
 
-fn type_text(helper: &mut Helper, text: &str) {
+pub(super) fn type_text(helper: &mut Helper, text: &str) {
     for c in text.chars() {
         helper.handle_event(key(KeyCode::Char(c)));
     }
 }
 
-fn stream(helper: &mut Helper, results: Vec<Verdict>) {
+pub(super) fn stream(helper: &mut Helper, results: Vec<Verdict>) {
     for (index, verdict) in results.into_iter().enumerate() {
         helper.apply_case_result(helper.run_id, index, verdict);
     }
@@ -103,9 +112,9 @@ fn same_name_problems_keep_separate_state() {
     assert!(second_stem.starts_with("A__Shared__"), "{second_stem}");
     assert_ne!(first_path, second_path);
 
-    let first_saved = fs_ops.load_problem_by_stem("A__Shared").unwrap();
+    let first_saved = saved_for(&fs_ops, &first_path);
     assert_eq!(first_saved.test_cases[0].input, "1 2");
-    let second_saved = fs_ops.load_problem_by_stem(&second_stem).unwrap();
+    let second_saved = saved_for(&fs_ops, &second_path);
     assert_eq!(second_saved.test_cases[0].input, "9");
     assert_eq!(
         second_saved.url,
@@ -155,22 +164,8 @@ fn anonymous_problems_with_the_same_name_do_not_overwrite() {
         second_path.file_stem().unwrap().to_string_lossy(),
         "A__Anonymous__2"
     );
-    assert_eq!(
-        fs_ops
-            .load_problem_by_stem("A__Anonymous")
-            .unwrap()
-            .test_cases[0]
-            .input,
-        "1 2"
-    );
-    assert_eq!(
-        fs_ops
-            .load_problem_by_stem("A__Anonymous__2")
-            .unwrap()
-            .test_cases[0]
-            .input,
-        "9"
-    );
+    assert_eq!(saved_for(&fs_ops, &first_path).test_cases[0].input, "1 2");
+    assert_eq!(saved_for(&fs_ops, &second_path).test_cases[0].input, "9");
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -191,7 +186,7 @@ fn renders_problem_and_results() {
     let content = std::fs::read_to_string(&code_path).unwrap();
     assert!(content.starts_with("// URL: https://codeforces.com/contest/2266/problem/E"));
 
-    let saved = fs_ops.load_problem_by_stem("E_Prime_Destruction").unwrap();
+    let saved = saved_for(&fs_ops, &work.join("E_Prime_Destruction.cpp"));
     assert_eq!(saved.test_cases.len(), 2);
     assert_eq!(helper.tc_list.testcases.len(), 2);
 
@@ -305,7 +300,7 @@ fn a_new_problem_replaces_the_previous_result_with_its_own() {
 }
 
 /// `ZCH_DUMP=1 cargo test renders_problem -- --nocapture` to eyeball the UI.
-fn dump_screen(terminal: &Terminal<TestBackend>) {
+pub(super) fn dump_screen(terminal: &Terminal<TestBackend>) {
     if std::env::var("ZCH_DUMP").is_err() {
         return;
     }
@@ -389,11 +384,11 @@ fn a_drag_selects_inside_one_pane_and_copies_on_release() {
 }
 
 /// The status line's text, without its glyph.
-fn console_text(helper: &Helper) -> String {
+pub(super) fn console_text(helper: &Helper) -> String {
     helper.status.text().unwrap_or_default().to_string()
 }
 
-fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+pub(super) fn screen_text(terminal: &Terminal<TestBackend>) -> String {
     let buffer = terminal.backend().buffer();
     let area = buffer.area;
     (0..area.height)
@@ -406,7 +401,7 @@ fn screen_text(terminal: &Terminal<TestBackend>) -> String {
         .join("\n")
 }
 
-fn row_text(terminal: &Terminal<TestBackend>, y: u16) -> String {
+pub(super) fn row_text(terminal: &Terminal<TestBackend>, y: u16) -> String {
     let buffer = terminal.backend().buffer();
     (0..buffer.area.width)
         .map(|x| buffer[(x, y)].symbol())
@@ -420,7 +415,7 @@ fn add_edit_and_persist_custom_case() {
     let work = root.join("problems");
     std::fs::create_dir_all(&work).unwrap();
 
-    let mut helper = Helper::new(work, &fs_ops);
+    let mut helper = Helper::new(work.clone(), &fs_ops);
     helper.new_problem(sample_problem());
 
     helper.handle_event(key(KeyCode::Char('a')));
@@ -433,7 +428,7 @@ fn add_edit_and_persist_custom_case() {
     helper.handle_event(key(KeyCode::Esc));
     assert!(matches!(helper.input_mode, InputMode::Normal));
 
-    let saved = fs_ops.load_problem_by_stem("E_Prime_Destruction").unwrap();
+    let saved = saved_for(&fs_ops, &work.join("E_Prime_Destruction.cpp"));
     assert_eq!(saved.test_cases.len(), 3);
     assert_eq!(saved.test_cases[2].input, "7 8");
     assert_eq!(saved.test_cases[2].expected_output, "15");
@@ -517,7 +512,7 @@ fn delete_selects_and_asks_for_confirmation() {
     let work = root.join("problems");
     std::fs::create_dir_all(&work).unwrap();
 
-    let mut helper = Helper::new(work, &fs_ops);
+    let mut helper = Helper::new(work.clone(), &fs_ops);
     helper.new_problem(sample_problem());
     helper.running = true;
 
@@ -573,7 +568,7 @@ fn delete_selects_and_asks_for_confirmation() {
     assert!(matches!(helper.input_mode, InputMode::Normal));
     assert_eq!(helper.tc_list.testcases.len(), 1);
     assert_eq!(helper.tc_list.active_area, 0);
-    let saved = fs_ops.load_problem_by_stem("E_Prime_Destruction").unwrap();
+    let saved = saved_for(&fs_ops, &work.join("E_Prime_Destruction.cpp"));
     assert_eq!(saved.test_cases.len(), 1);
     assert_eq!(saved.test_cases[0].input, "1 2");
 
@@ -582,7 +577,7 @@ fn delete_selects_and_asks_for_confirmation() {
     helper.handle_event(key(KeyCode::Enter));
     helper.handle_event(key(KeyCode::Enter));
     assert!(helper.tc_list.testcases.is_empty());
-    let saved = fs_ops.load_problem_by_stem("E_Prime_Destruction").unwrap();
+    let saved = saved_for(&fs_ops, &work.join("E_Prime_Destruction.cpp"));
     assert!(saved.test_cases.is_empty());
 
     // With an empty list x just reports it and stays in Normal mode.
