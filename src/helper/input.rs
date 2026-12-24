@@ -97,6 +97,7 @@ impl Helper {
                         self.cmd_add();
                     }
                     KeyCode::Char('x') => self.cmd_delete(),
+                    KeyCode::Char('o') => self.cmd_revert(),
                     KeyCode::Char('r') => return self.cmd_run(),
                     KeyCode::Enter
                         if self.tc_list.testcases.is_empty()
@@ -153,6 +154,13 @@ impl Helper {
                     KeyCode::Enter => self.delete_selected_case(),
                     KeyCode::Backspace | KeyCode::Esc => {
                         self.input_mode = InputMode::DeleteSelect;
+                    }
+                    _ => {}
+                },
+                InputMode::ConfirmRevert => match key.code {
+                    KeyCode::Enter => self.revert_to_originals(),
+                    KeyCode::Backspace | KeyCode::Esc => {
+                        self.input_mode = InputMode::Normal;
                     }
                     _ => {}
                 },

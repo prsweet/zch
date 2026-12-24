@@ -90,10 +90,8 @@ pub fn spawn_server(tx: Sender<PassingCommand>) {
 
             let (status, message) = if is_post {
                 match serde_json::from_slice::<ActiveProblem>(&body) {
-                    Ok(mut problem) => {
-                        // A payload must never choose a program to execute.
-                        problem.checker = None;
-                        let _ = tx.send(ToHelper(HelperCommand::New(problem)));
+                    Ok(problem) => {
+                        let _ = tx.send(ToHelper(HelperCommand::New(untrusted(problem))));
                         (200, "problem received".to_string())
                     }
                     Err(e) => {
@@ -124,6 +122,15 @@ pub fn spawn_server(tx: Sender<PassingCommand>) {
             let _ = request.respond(Response::from_string(message).with_status_code(status));
         }
     });
+}
+
+/// A payload brings a name, a URL, a time limit and samples. It must never
+/// choose a program to execute, a path, or what counts as the originals.
+fn untrusted(mut problem: ActiveProblem) -> ActiveProblem {
+    problem.checker = None;
+    problem.original = None;
+    problem.code_file = PathBuf::new();
+    problem
 }
 
 fn handle_command_url(url: &str) -> Option<(RunAction, Option<PathBuf>)> {
@@ -256,6 +263,17 @@ mod tests {
         assert_eq!(refusal(false, None, None), None);
         assert!(refusal(false, None, Some("cross-site")).is_some());
         assert!(refusal(false, Some("https://evil.example"), None).is_some());
+    }
+
+    #[test]
+    fn a_payload_cannot_set_the_checker_the_originals_or_the_path() {
+        let payload = r#"{"name":"A","url":"u","tests":[],"code_file":"/etc/passwd",
+            "original":[{"input":"1","output":"2"}],
+            "checker":{"mode":"custom","command":"rm"}}"#;
+        let problem = untrusted(serde_json::from_str(payload).unwrap());
+        assert!(problem.checker.is_none());
+        assert!(problem.original.is_none());
+        assert_eq!(problem.code_file, PathBuf::new());
     }
 
     #[test]

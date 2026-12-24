@@ -7,7 +7,7 @@
 //! | module      | owns                                                   |
 //! |-------------|--------------------------------------------------------|
 //! | `run`       | running cases, verdicts, the run summary               |
-//! | `cases`     | adding, editing, deleting and saving cases             |
+//! | `cases`     | adding, editing, deleting, reverting and saving cases  |
 //! | `submit`    | the submit sheet and each submission's progress        |
 //! | `problem`   | which problem is loaded, `zch send` replies            |
 //! | `session`   | interactive programs for problems without samples      |
@@ -72,6 +72,8 @@ mod submit;
 mod view;
 
 #[cfg(test)]
+mod case_tests;
+#[cfg(test)]
 mod tests;
 
 use dialog::*;
@@ -86,6 +88,8 @@ pub enum InputMode {
     Editing,
     DeleteSelect,
     ConfirmDelete,
+    /// Going back to the original samples replaces the user's cases.
+    ConfirmRevert,
     Directory,
     Config,
     ConfirmSubmit,

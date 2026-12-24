@@ -12,6 +12,7 @@ pub(in crate::helper) enum Sheet {
     Config,
     Submit,
     Delete,
+    Revert,
     Remove,
     Quit,
     Pane,

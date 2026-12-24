@@ -2,7 +2,7 @@
 //! by `zch send`, and the replies `zch send` prints.
 
 use super::*;
-use crate::core::fs_ops::url_from_header;
+use crate::core::case_store::{ImportKind, Location};
 
 impl Helper {
     /// Handle an externally triggered command (HTTP / Zed task). The result is
@@ -12,10 +12,15 @@ impl Helper {
         file: Option<PathBuf>,
         action: RunAction,
     ) -> (Option<PassingCommand>, Result<String, String>) {
-        if let Some(file) = file
-            && let Err(error) = self.set_active_from_file(&file)
-        {
-            return (None, Err(error));
+        if let Some(file) = file {
+            // Asking again for the file that is running means "start over":
+            // its code has probably just been fixed.
+            if self.running && action == RunAction::Run && self.is_active(&file) {
+                self.cancel_run();
+            }
+            if let Err(error) = self.set_active_from_file(&file) {
+                return (None, Err(error));
+            }
         }
         match action {
             RunAction::Run => match self.begin_run() {
@@ -71,41 +76,69 @@ impl Helper {
     // ------------------------------------------------------------------
 
     /// Wire in a freshly received Competitive Companion problem. Returns the
-    /// created source file path so the caller can open it in Zed.
-    pub fn new_problem(&mut self, mut problem: ActiveProblem) -> Option<PathBuf> {
-        let code_dir = self.dir_terminal.cur_dir.clone();
-        problem.name = self
-            .fs_ops
-            .claim_problem_stem(&problem.name, &problem.url, &code_dir);
-
-        // Only the user's own config may name a program to execute.
-        problem.checker = None;
-
-        let save_error = self.fs_ops.save_tc_file(&problem).err();
-
-        let code_path = match self.fs_ops.write_code_file(&problem, &code_dir) {
-            Ok(path) => path,
+    /// source file's path so the caller can open it in the editor.
+    pub fn new_problem(&mut self, received: ActiveProblem) -> Option<PathBuf> {
+        let folder = self.dir_terminal.cur_dir.clone();
+        let import = match self.fs_ops.import_problem(received, &folder) {
+            Ok(import) => import,
             Err(e) => {
                 self.status
                     .error(format!("cannot create the source file — {e}"));
                 return None;
             }
         };
-        problem.code_file = code_path.clone();
+        let problem = import.problem;
+        let code_path = problem.code_file.clone();
+        let count = problem.test_cases.len();
+        let already_here = matches!(import.kind, ImportKind::AlreadyHere { .. });
 
-        let samples = problem.test_cases.len();
-        self.attach_problem(problem);
-        self.input_mode = InputMode::Normal;
-        match save_error {
+        if already_here && self.is_active(&code_path) {
+            // It is on screen already: keep the verdicts and any edit that is
+            // not saved yet, and only take over what the import filled in.
+            if let Some(active) = &mut self.active_problem {
+                active.original = problem.original;
+                active.url = problem.url;
+                active.time_limit = problem.time_limit;
+            }
+        } else {
+            self.attach_problem(problem);
+            self.input_mode = InputMode::Normal;
+        }
+
+        let cases = format!("{count} case{}", if count == 1 { "" } else { "s" });
+        match (import.save_error, import.kind) {
             // The header already names the problem.
-            Some(e) => self.status.error(format!("cases not saved — {e}")),
-            None => self.status.success(match samples {
+            (Some(e), _) => self.status.error(format!("cases not saved — {e}")),
+            (None, ImportKind::Received) => self.status.success(match count {
                 0 => "received · no samples, r runs it live".to_string(),
                 1 => "received · 1 sample".to_string(),
                 n => format!("received · {n} samples"),
             }),
+            (None, ImportKind::KeptOld) => {
+                self.status.success(format!("received · kept your {cases}"));
+            }
+            (
+                None,
+                ImportKind::AlreadyHere {
+                    samples_changed: true,
+                },
+            ) => self
+                .status
+                .info(format!("the site's samples changed · kept your {cases}")),
+            (None, ImportKind::AlreadyHere { .. }) => {
+                self.status.success(format!("already here · {cases}"));
+            }
         }
         Some(code_path)
+    }
+
+    /// Whether `file` is the source file of the loaded problem, whatever path
+    /// it was reached by.
+    fn is_active(&self, file: &Path) -> bool {
+        self.active_problem.as_ref().is_some_and(|problem| {
+            problem.code_file.file_name() == file.file_name()
+                && Location::of(&problem.code_file) == Location::of(file)
+        })
     }
 
     pub(super) fn set_active_from_file(&mut self, file: &Path) -> Result<(), String> {
@@ -115,30 +148,22 @@ impl Helper {
             return Err(message);
         }
 
-        let stem = file
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "problem".to_string());
-
-        let problem = match self.fs_ops.load_problem_by_stem(&stem) {
-            Ok(mut problem) => {
-                problem.code_file = file.to_path_buf();
-                problem
+        if self.is_active(file) {
+            // What is on screen is newer than what is saved, so it stays. The
+            // checker can only be set in the saved file, so it is read again.
+            if let Some(entry) = self.fs_ops.load_entry(&Location::of(file))
+                && let Some(active) = &mut self.active_problem
+            {
+                active.checker = entry.problem.checker;
             }
-            Err(_) => ActiveProblem {
-                name: stem.clone(),
-                url: std::fs::read_to_string(file)
-                    .ok()
-                    .and_then(|code| url_from_header(&code))
-                    .unwrap_or_default(),
-                time_limit: 0,
-                test_cases: Vec::new(),
-                code_file: file.to_path_buf(),
-                checker: None,
-            },
-        };
+            return Ok(());
+        }
 
+        let (problem, save_error) = self.fs_ops.open_cases(file);
         self.attach_problem(problem);
+        if let Some(e) = save_error {
+            self.status.error(format!("cases not saved — {e}"));
+        }
         Ok(())
     }
 
@@ -147,15 +172,14 @@ impl Helper {
     pub(super) fn attach_problem(&mut self, problem: ActiveProblem) {
         self.stop_session();
         self.session = None;
-        if matches!(self.input_mode, InputMode::Session) {
+        // The revert sheet was about the previous problem's cases.
+        if matches!(
+            self.input_mode,
+            InputMode::Session | InputMode::ConfirmRevert
+        ) {
             self.input_mode = InputMode::Normal;
         }
-        self.tc_list.clear();
-        for tc in &problem.test_cases {
-            self.tc_list
-                .testcases
-                .push(TestCase::new(&tc.input, &tc.expected_output));
-        }
+        self.show_cases(&problem.test_cases);
         self.active_problem = Some(problem);
         self.adding_case = false;
         self.cancel_run();

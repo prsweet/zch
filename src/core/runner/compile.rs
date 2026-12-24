@@ -243,6 +243,7 @@ mod tests {
             test_cases: Vec::new(),
             code_file: file.clone(),
             checker: None,
+            original: None,
         };
         let cpp = Toolchain {
             language: Language::Cpp,
@@ -304,6 +305,7 @@ mod tests {
             }],
             code_file,
             checker: None,
+            original: None,
         };
 
         let (main_tx, main_rx) = channel();
@@ -382,6 +384,7 @@ mod tests {
             }],
             code_file: code_file.clone(),
             checker: None,
+            original: None,
         };
 
         let (main_tx, main_rx) = channel();
@@ -457,6 +460,7 @@ mod tests {
             }],
             code_file,
             checker: None,
+            original: None,
         };
 
         let run = |run_id: u64| {

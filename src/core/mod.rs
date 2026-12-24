@@ -12,6 +12,7 @@ use std::{
 use derive_name::VariantName;
 use serde::{Deserialize, Serialize};
 
+pub mod case_store;
 pub mod checker;
 pub mod fs_ops;
 pub mod receiver;
@@ -34,6 +35,10 @@ pub struct ActiveProblem {
     pub time_limit: u64,
     #[serde(rename = "tests", default)]
     pub test_cases: Vec<ReceivingTestCase>,
+    /// The samples as they were received, while `test_cases` holds the
+    /// user's latest. `None` when they are not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<Vec<ReceivingTestCase>>,
     #[serde(default)]
     pub code_file: PathBuf,
     /// Per-problem override of the configured output checker.
@@ -685,6 +690,7 @@ mod tests {
             test_cases: Vec::new(),
             code_file: PathBuf::new(),
             checker: None,
+            original: None,
         };
         assert_eq!(config.time_limit_ms(&problem), 3000);
 

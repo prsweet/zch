@@ -1,4 +1,4 @@
-//! Sheets: help, the message log, submit, delete, quit and the pane viewer.
+//! Sheets: help, the message log, submit, delete, revert, quit and the pane viewer.
 
 use super::*;
 
@@ -286,6 +286,53 @@ impl Helper {
                 preview(1, "Expected", tc.exp_content.lines().join("\n")),
             ),
             Line::default(),
+            Line::from(Span::styled(
+                "this can't be undone",
+                Style::new().fg(theme::muted()),
+            )),
+        ];
+        frame.render_widget(Paragraph::new(lines), body);
+        body
+    }
+
+    /// `o`: how many of the user's cases the original samples replace.
+    pub(in crate::helper) fn draw_revert_sheet(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        opened: f32,
+    ) -> Rect {
+        let Some(originals) = self.originals_to_restore() else {
+            return Rect::default();
+        };
+        let cases = self.tc_list.testcases.len();
+        let text = match (originals.len(), cases) {
+            (0, _) => format!(
+                "the original has no samples; your {cases} case{} removed",
+                if cases == 1 { " is" } else { "s are" }
+            ),
+            (1, 0) => "1 original sample comes back".to_string(),
+            (n, 0) => format!("{n} original samples come back"),
+            (n, _) => format!(
+                "{n} original sample{} your {cases} case{}",
+                if n == 1 { " replaces" } else { "s replace" },
+                if cases == 1 { "" } else { "s" }
+            ),
+        };
+        let body = ui::sheet_with(
+            frame,
+            area,
+            "Original samples",
+            theme::p().warning,
+            60,
+            7,
+            opened,
+        );
+        let lines = vec![
+            Line::from(vec![
+                Span::styled("! ", Style::new().fg(theme::warning()).bold()),
+                Span::styled(text, Style::new().fg(theme::text())),
+            ]),
             Line::from(Span::styled(
                 "this can't be undone",
                 Style::new().fg(theme::muted()),
