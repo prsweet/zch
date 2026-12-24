@@ -21,7 +21,7 @@ use crate::{
         PassingCommand::{self, ToHelper, ToRunner, ToSubmitter},
         UserConfig,
         fs_ops::FsOps,
-        receiver::spawn_server,
+        receiver::{listen_port, spawn_server},
         runner::{kill_live_session, spawn_runner},
         submitter::spawn_submitter,
     },
@@ -84,10 +84,7 @@ fn print_help() {
 fn send_command(action: &str, file: Option<&str>) -> color_eyre::Result<()> {
     use std::io::{Read, Write};
 
-    let port = env::var("ZCH_PORT")
-        .ok()
-        .and_then(|p| p.parse::<u16>().ok())
-        .unwrap_or(10043);
+    let port = listen_port();
     let mut path = format!("/command?action={}", core::receiver::url_encode(action));
     if let Some(file) = file
         && !file.is_empty()
