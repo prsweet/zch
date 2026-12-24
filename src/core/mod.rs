@@ -18,6 +18,7 @@ pub mod fs_ops;
 pub mod receiver;
 pub mod runner;
 pub mod submitter;
+pub mod sync;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ReceivingTestCase {

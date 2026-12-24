@@ -1,7 +1,7 @@
 use std::{
     env,
     io::stdout,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc::channel,
     time::{Duration, Instant},
@@ -24,6 +24,7 @@ use crate::{
         receiver::{listen_port, spawn_server},
         runner::{kill_live_session, spawn_runner},
         submitter::spawn_submitter,
+        sync::sync,
     },
     helper::Helper,
 };
@@ -50,6 +51,7 @@ fn main() -> color_eyre::Result<()> {
             }
             return send_command(action, file);
         }
+        Some("sync") => return sync_command(&args[1..]),
         Some("-h" | "--help" | "help") => {
             print_help();
             return Ok(());
@@ -73,10 +75,36 @@ fn print_help() {
          \x20                              saves received problems to the cwd)\n\
          \x20 zch send <action> [file]     talk to a running instance\n\
          \x20                              actions: r=run · e=edit · a=add · s=submit\n\
-         \x20                              (submissions are confirmed and tracked in the TUI)\n\n\
+         \x20                              (submissions are confirmed and tracked in the TUI)\n\
+         \x20 zch sync [folder]            link files with their saved cases after a\n\
+         \x20                              folder was moved (default: this folder)\n\n\
          ENV:\n\
          \x20 ZCH_PORT   override the listener port (default 10043)\n"
     );
+}
+
+/// `zch sync [folder]`: works on the saved cases only, without the TUI.
+fn sync_command(args: &[String]) -> color_eyre::Result<()> {
+    let folder = match args {
+        [] => env::current_dir()?,
+        [flag] if matches!(flag.as_str(), "-h" | "--help") => {
+            print_help();
+            return Ok(());
+        }
+        [folder] => PathBuf::from(folder),
+        _ => {
+            eprintln!("zch sync takes one folder");
+            std::process::exit(2);
+        }
+    };
+    match sync(&FsOps::new(), &folder) {
+        Ok(report) => println!("{report}"),
+        Err(e) => {
+            eprintln!("cannot sync {}: {e}", folder.display());
+            std::process::exit(2);
+        }
+    }
+    Ok(())
 }
 
 /// Client mode: used by Zed tasks to drive a running TUI, e.g.
