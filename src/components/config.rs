@@ -23,6 +23,86 @@ use crate::{
 /// resizes the sheet, and the wheel scrolls the viewport instead of walking
 /// the selection.
 const FLAG_ROWS: usize = 6;
+/// Fixed content rows in the sheet body: language, compile flags label, add
+/// row, theme, compact, editor, its explanation line, and the Codeforces line.
+const FIXED_ROWS: usize = 8;
+/// Blank rows between the six groups when the sheet has full height.
+const GAP_ROWS: usize = 5;
+/// Ideal body height: one blank row between fields and all flag rows visible.
+const BODY_ROWS: u16 = (FIXED_ROWS + GAP_ROWS + FLAG_ROWS) as u16;
+
+/// Row positions inside the config sheet body for a given height.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SheetRows {
+    language: u16,
+    flags_label: u16,
+    list: u16,
+    list_height: usize,
+    add: u16,
+    error: u16,
+    theme: u16,
+    compact: u16,
+    editor: u16,
+    submits: u16,
+}
+
+/// Lay out the config sheet inside `body`. Blank rows give way before the
+/// flag list shrinks, while an active error always keeps its row under the
+/// add row so it never overlaps `theme`.
+fn sheet_rows(body: Rect, has_error: bool) -> SheetRows {
+    let height = body.height as usize;
+    let min_after_add = usize::from(has_error);
+    let list_height = height
+        .saturating_sub(FIXED_ROWS + min_after_add)
+        .min(FLAG_ROWS);
+    let mut blanks = height.saturating_sub(FIXED_ROWS + list_height + min_after_add);
+    let mut take_gap = || {
+        if blanks > 0 {
+            blanks -= 1;
+            1
+        } else {
+            0
+        }
+    };
+    // Spend gaps so the error row stays in place whenever there is room.
+    let after_add = if has_error { 1 } else { take_gap() };
+    let after_lang = take_gap();
+    let after_editor = take_gap();
+    let after_compact = take_gap();
+    let after_theme = take_gap();
+
+    let mut y = body.y;
+    let language = y;
+    y = y.saturating_add(1 + after_lang);
+    let flags_label = y;
+    y = y.saturating_add(1);
+    let list = y;
+    y = y.saturating_add(list_height as u16);
+    let add = y;
+    y = y.saturating_add(1);
+    let error = y;
+    y = y.saturating_add(after_add);
+    let theme = y;
+    y = y.saturating_add(1 + after_theme);
+    let compact = y;
+    y = y.saturating_add(1 + after_compact);
+    let editor = y;
+    y = y.saturating_add(2 + after_editor);
+    let submits = y;
+
+    SheetRows {
+        language,
+        flags_label,
+        list,
+        list_height,
+        add,
+        error,
+        theme,
+        compact,
+        editor,
+        submits,
+    }
+}
 
 pub struct ConfigMenu {
     pub language: Language,
@@ -42,6 +122,7 @@ pub struct ConfigMenu {
     /// What a click does where, as drawn last; later ones are on top.
     clicks: Vec<(Rect, Click)>,
     pub theme: ThemeName,
+    pub compact: bool,
     /// The editor command, one line.
     editor: TextArea<'static>,
     /// The config the menu was opened with.
@@ -58,10 +139,11 @@ enum Click {
     Remove(usize),
 }
 
-/// Fields in Tab order: language, compile flags, theme, editor.
-const FIELDS: usize = 4;
+/// Fields in Tab order: language, compile flags, theme, compact, editor.
+const FIELDS: usize = 5;
 const THEME_FIELD: usize = 2;
-const EDITOR_FIELD: usize = 3;
+const COMPACT_FIELD: usize = 3;
+const EDITOR_FIELD: usize = 4;
 
 /// The colour the config sheet and its footer badge share.
 fn sheet_tone() -> theme::Rgb {
@@ -93,6 +175,7 @@ impl ConfigMenu {
             confirming: false,
             clicks: Vec::new(),
             theme: config.theme,
+            compact: config.compact,
             editor,
             base: config.clone(),
         }
@@ -114,15 +197,17 @@ impl ConfigMenu {
             extra_flags: self.flags.clone(),
             flags_by_language,
             theme: self.theme,
+            compact: self.compact,
             editor: self.editor_text(),
             // Settings the menu does not edit are kept as they were.
             ..self.base.clone()
         }
     }
 
-    /// Undo the live preview: back to the theme the menu was opened with.
-    pub fn revert_preview(&self) {
+    /// Undo the live previews: back to the look the menu was opened with.
+    pub fn revert_preview(&mut self) {
         theme::set(self.base.theme);
+        self.compact = self.base.compact;
     }
 
     fn switch_language(&mut self, language: Language) {
@@ -217,6 +302,7 @@ impl ConfigMenu {
         match self.active_field {
             0 => &[("←→", "language"), FIELD, REMOVE, CLOSE],
             THEME_FIELD => &[("←→", "theme"), FIELD, REMOVE, CLOSE],
+            COMPACT_FIELD => &[("←→", "on/off"), FIELD, REMOVE, CLOSE],
             EDITOR_FIELD => &[("type", "command"), FIELD, REMOVE, CLOSE],
             _ => &[("Enter", "add"), FIELD, REMOVE, CLOSE],
         }
@@ -235,6 +321,8 @@ impl ConfigMenu {
     ///
     ///    theme           ‹ prsweet ›  ●●●●●
     ///
+    ///    compact         ‹ off ›
+    ///
     ///    editor          zed
     ///    opens problems with zed -a <file>
     ///
@@ -246,20 +334,13 @@ impl ConfigMenu {
         self.clicks.clear();
         let tone = sheet_tone();
         let focus = theme::paint(tone);
-        let body = ui::sheet(
-            frame,
-            area,
-            "Config",
-            tone,
-            esc,
-            12 + FLAG_ROWS as u16,
-            opened,
-        );
+        let body = ui::sheet(frame, area, "Config", tone, esc, BODY_ROWS, opened);
         if body.height < 3 || body.width < 24 {
             return;
         }
 
-        let list_height = body.height.saturating_sub(12) as usize;
+        let rows = sheet_rows(body, self.error.is_some());
+        let list_height = rows.list_height;
         if list_height > 0 {
             self.flag_scroll = self
                 .flag_scroll
@@ -291,7 +372,7 @@ impl ConfigMenu {
         };
 
         // Language.
-        let mut y = body.y;
+        let y = rows.language;
         let lang_active = self.active_field == 0;
         if lang_active {
             rail(frame, y, 1, focus);
@@ -310,9 +391,9 @@ impl ConfigMenu {
             ..inner(y)
         };
         self.stepper(frame, value_area, 0, self.language.label());
-        y += 2;
 
         // Flags: label, list, add row.
+        let y = rows.flags_label;
         let flags_active = self.active_field == 1;
         let confirming = self.confirming;
         let flags_color = if confirming { theme::error() } else { focus };
@@ -341,18 +422,17 @@ impl ConfigMenu {
                 }),
             )),
         );
-        y += 1;
 
         let list_area = Rect {
             x: body.x + 2,
-            y,
+            y: rows.list,
             width: body.width.saturating_sub(2),
             height: list_height as u16,
         };
         self.flags_area = list_area;
         self.clicks.push((
             Rect {
-                y: y - 1,
+                y: rows.flags_label,
                 height: list_area.height + 2,
                 ..list_area
             }
@@ -443,8 +523,8 @@ impl ConfigMenu {
         } else {
             self.flags_scroll_drag = None;
         }
-        y = y.saturating_add(list_area.height);
 
+        let y = rows.add;
         if y < body.bottom() && confirming {
             let ask = ui::Ask {
                 title: "",
@@ -498,12 +578,12 @@ impl ConfigMenu {
         // A rejected draft says why right under it, where it cannot be
         // clipped off a short sheet.
         if let Some(error) = &self.error
-            && y + 1 < body.bottom()
+            && rows.error < body.bottom()
         {
             let row = Rect {
                 x: body.x + 4,
                 width: body.width.saturating_sub(4),
-                ..inner(y + 1)
+                ..inner(rows.error)
             };
             frame.render_widget(
                 Paragraph::new(Line::from(vec![
@@ -521,9 +601,9 @@ impl ConfigMenu {
                 row,
             );
         }
-        y += 2;
 
         // Theme, previewed live: the whole screen is already in it.
+        let y = rows.theme;
         if y < body.bottom() {
             let theme_active = self.active_field == THEME_FIELD;
             if theme_active {
@@ -564,9 +644,33 @@ impl ConfigMenu {
                 },
             );
         }
-        y += 2;
+
+        // Compact layout, previewed live right after the theme.
+        let y = rows.compact;
+        if y < body.bottom() {
+            let compact_active = self.active_field == COMPACT_FIELD;
+            if compact_active {
+                rail(frame, y, 1, focus);
+            }
+            frame.render_widget(
+                Paragraph::new(Span::styled(
+                    format!("{:<16}", "compact"),
+                    label(compact_active, focus),
+                )),
+                inner(y),
+            );
+            self.clicks.push((inner(y), Click::Field(COMPACT_FIELD)));
+            let value_area = Rect {
+                x: body.x + 18,
+                width: body.width.saturating_sub(18),
+                ..inner(y)
+            };
+            let state = if self.compact { "on" } else { "off" };
+            self.stepper(frame, value_area, COMPACT_FIELD, state);
+        }
 
         // The editor command: what opens a new problem's file.
+        let y = rows.editor;
         if y < body.bottom() {
             let editor_active = self.active_field == EDITOR_FIELD;
             let editor = Rect {
@@ -622,8 +726,8 @@ impl ConfigMenu {
                 );
             }
         }
-        y += 3;
 
+        let y = rows.submits;
         if y < body.bottom() {
             let hint = Line::from(vec![
                 Span::styled(
@@ -826,6 +930,9 @@ impl ConfigMenu {
                 self.theme = self.theme.next();
                 theme::set(self.theme);
             }
+            KeyCode::Left | KeyCode::Right if self.active_field == COMPACT_FIELD => {
+                self.compact = !self.compact;
+            }
             KeyCode::Enter if self.active_field == 1 => {
                 self.commit_draft();
             }
@@ -1002,9 +1109,250 @@ mod tests {
         assert_eq!(menu.theme, ThemeName::Prsweet);
         theme::set(ThemeName::Prsweet);
         menu.handle_key(key(KeyCode::Tab));
+        assert_eq!(menu.active_field, COMPACT_FIELD);
+        menu.handle_key(key(KeyCode::Tab));
         assert_eq!(menu.active_field, EDITOR_FIELD);
         menu.handle_key(key(KeyCode::Tab));
         assert_eq!(menu.active_field, 0, "tab wraps to language");
+    }
+
+    #[test]
+    fn compact_setting_toggles_with_keys_and_mouse_and_uses_sheet_colour() {
+        let mut menu = menu_with(&[]);
+        let opened = screen(&mut menu, 80, 30);
+        assert!(opened.contains("compact"), "{opened}");
+        assert!(opened.contains("‹ off ›"), "{opened}");
+        assert!(!menu.compact);
+
+        menu.handle_key(key(KeyCode::Tab));
+        menu.handle_key(key(KeyCode::Tab));
+        menu.handle_key(key(KeyCode::Tab));
+        assert_eq!(menu.active_field, COMPACT_FIELD);
+        assert!(menu.key_hints().iter().any(|(k, _)| *k == "←→"));
+
+        menu.handle_key(key(KeyCode::Right));
+        assert!(menu.compact);
+        assert!(menu.to_config().compact);
+        assert!(screen(&mut menu, 80, 30).contains("‹ on ›"));
+
+        menu.handle_key(key(KeyCode::Left));
+        assert!(!menu.compact);
+        assert!(!menu.to_config().compact);
+
+        menu.handle_key(key(KeyCode::BackTab));
+        assert_eq!(menu.active_field, THEME_FIELD);
+        menu.handle_key(key(KeyCode::Tab));
+        assert_eq!(menu.active_field, COMPACT_FIELD);
+
+        // Label focuses without toggling; arrows and value toggle.
+        menu.active_field = 0;
+        let find_on_row = |buffer: &ratatui::buffer::Buffer, needle: &str| {
+            (0..buffer.area.height)
+                .find_map(|y| {
+                    let row: String = (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect();
+                    row.find(needle).map(|x| {
+                        let col = row[..x].chars().count() as u16;
+                        (col, y)
+                    })
+                })
+                .unwrap_or_else(|| panic!("{needle:?} not found"))
+        };
+        let draw_buf = |menu: &mut ConfigMenu| {
+            let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+            terminal
+                .draw(|frame| menu.draw(frame, frame.area(), 1.0))
+                .unwrap();
+            terminal.backend().buffer().clone()
+        };
+
+        let buf = draw_buf(&mut menu);
+        let (lx, ly) = find_on_row(&buf, "compact");
+        assert!(menu.handle_mouse(&mouse(MouseEventKind::Down(MouseButton::Left), lx, ly)));
+        assert_eq!(menu.active_field, COMPACT_FIELD);
+        assert!(!menu.compact, "clicking the label only focuses");
+
+        for offset in [0, 2, 5] {
+            let before = menu.compact;
+            let buf = draw_buf(&mut menu);
+            let value = if before { "‹ on ›" } else { "‹ off ›" };
+            let (tx, ty) = find_on_row(&buf, value);
+            let click_x = if offset == 5 {
+                tx + value.chars().count() as u16 - 1
+            } else {
+                tx + offset
+            };
+            assert!(menu.handle_mouse(&mouse(
+                MouseEventKind::Down(MouseButton::Left),
+                click_x,
+                ty
+            )));
+            assert_eq!(menu.active_field, COMPACT_FIELD);
+            assert_eq!(
+                menu.compact, !before,
+                "clicking {value:?} +{offset} toggles"
+            );
+        }
+
+        // Focused label uses sheet_tone(), never accent.
+        for theme in ThemeName::ALL {
+            menu.theme = theme;
+            theme::set(theme);
+            let expected = theme::paint(sheet_tone());
+            let accent = theme::accent();
+            let buf = draw_buf(&mut menu);
+            let (lx, ly) = find_on_row(&buf, "compact");
+            assert_eq!(buf[(2, ly)].fg, expected, "{} rail", theme.label());
+            for x in lx..lx + "compact".len() as u16 {
+                let fg = buf[(x, ly)].fg;
+                assert_eq!(fg, expected, "{} label cell {x}", theme.label());
+                assert_ne!(fg, accent, "{} label must not use accent", theme.label());
+            }
+        }
+        theme::set(ThemeName::Prsweet);
+    }
+
+    #[test]
+    fn compact_setting_fits_all_fields_in_twelve_body_rows() {
+        let mut menu = menu_with(&["-O2", "-Wall", "-std=c++20", "-DLOCAL"]);
+        let required = [
+            "language",
+            "compile flags",
+            "add a flag",
+            "theme",
+            "compact",
+            "editor",
+            "opens problems with",
+            "submits as Codeforces language",
+        ];
+
+        // 16 rows total = 4 sheet chrome rows + 12 body rows.
+        for with_error in [false, true] {
+            menu.error = with_error.then(|| "bad flag".to_string());
+            let shown = screen(&mut menu, 80, 16);
+            let lines: Vec<&str> = shown.lines().collect();
+            let row_of = |needle: &str| {
+                lines
+                    .iter()
+                    .position(|line| line.contains(needle))
+                    .unwrap_or_else(|| panic!("{needle:?} missing (error={with_error}):\n{shown}"))
+            };
+
+            for item in required {
+                let _ = row_of(item);
+            }
+            assert!(
+                lines.iter().any(|line| line.contains("-DLOCAL")),
+                "at least one flag row must be visible (error={with_error}):\n{shown}"
+            );
+            let add_row = row_of("add a flag");
+            let theme_row = row_of("theme");
+            if with_error {
+                let err_row = row_of("bad flag");
+                assert_eq!(err_row, add_row + 1, "error sits right under add:\n{shown}");
+                assert!(
+                    err_row < theme_row,
+                    "error must not overlap theme:\n{shown}"
+                );
+            }
+            assert!(row_of("language") < row_of("compile flags"));
+            assert!(row_of("compile flags") < add_row);
+            assert!(add_row < theme_row);
+            assert!(theme_row < row_of("compact"));
+            assert!(row_of("compact") < row_of("editor"));
+            assert!(row_of("editor") < row_of("opens problems with"));
+            assert!(row_of("opens problems with") < row_of("submits as Codeforces language"));
+
+            // Click targets match what is drawn even at 12 body rows.
+            let click_text = |menu: &mut ConfigMenu, needle: &str| {
+                let buf_screen = screen(menu, 80, 16);
+                let (y, x) = buf_screen
+                    .lines()
+                    .enumerate()
+                    .find_map(|(y, line)| {
+                        line.find(needle)
+                            .map(|byte| (y as u16, line[..byte].chars().count() as u16))
+                    })
+                    .unwrap_or_else(|| panic!("{needle:?} missing:\n{buf_screen}"));
+                assert!(menu.handle_mouse(&mouse(MouseEventKind::Down(MouseButton::Left), x, y)));
+            };
+            click_text(&mut menu, "compact");
+            assert_eq!(menu.active_field, COMPACT_FIELD);
+            let was = menu.compact;
+            menu.active_field = 0;
+            let buf_screen = screen(&mut menu, 80, 16);
+            let compact_y = buf_screen
+                .lines()
+                .position(|line| line.contains("compact"))
+                .unwrap() as u16;
+            let compact_line = buf_screen.lines().nth(compact_y as usize).unwrap();
+            let arrow_x = compact_line
+                .find('‹')
+                .map(|byte| compact_line[..byte].chars().count() as u16)
+                .unwrap();
+            assert!(menu.handle_mouse(&mouse(
+                MouseEventKind::Down(MouseButton::Left),
+                arrow_x,
+                compact_y
+            )));
+            assert_eq!(menu.active_field, COMPACT_FIELD);
+            assert_eq!(
+                menu.compact, !was,
+                "clicking compact arrow toggles at 12 rows"
+            );
+            menu.compact = was;
+            click_text(&mut menu, "theme");
+            assert_eq!(menu.active_field, THEME_FIELD);
+            click_text(&mut menu, "editor");
+            assert_eq!(menu.active_field, EDITOR_FIELD);
+        }
+
+        // Tall terminal keeps full 6 flag rows and one blank row between fields,
+        // and showing an error does not shift the fields below it.
+        menu.error = None;
+        let tall = screen(&mut menu, 80, 30);
+        let tall_lines: Vec<&str> = tall.lines().collect();
+        let tall_row = |lines: &[&str], needle: &str| {
+            lines
+                .iter()
+                .position(|line| line.contains(needle))
+                .unwrap_or_else(|| panic!("{needle:?} missing:\n{}", lines.join("\n")))
+        };
+        assert_eq!(menu.flags_area.height as usize, FLAG_ROWS);
+        assert_eq!(
+            tall_row(&tall_lines, "compile flags"),
+            tall_row(&tall_lines, "language") + 2
+        );
+        assert_eq!(
+            tall_row(&tall_lines, "theme"),
+            tall_row(&tall_lines, "add a flag") + 2
+        );
+        assert_eq!(
+            tall_row(&tall_lines, "compact"),
+            tall_row(&tall_lines, "theme") + 2
+        );
+        assert_eq!(
+            tall_row(&tall_lines, "editor"),
+            tall_row(&tall_lines, "compact") + 2
+        );
+        assert_eq!(
+            tall_row(&tall_lines, "submits as Codeforces language"),
+            tall_row(&tall_lines, "opens problems with") + 2
+        );
+
+        menu.error = Some("bad flag".to_string());
+        let tall_err = screen(&mut menu, 80, 30);
+        let err_lines: Vec<&str> = tall_err.lines().collect();
+        assert_eq!(
+            tall_row(&err_lines, "bad flag"),
+            tall_row(&err_lines, "add a flag") + 1
+        );
+        assert_eq!(
+            tall_row(&err_lines, "theme"),
+            tall_row(&tall_lines, "theme"),
+            "error must not shift theme on a tall sheet"
+        );
     }
 
     #[test]
@@ -1378,7 +1726,7 @@ mod tests {
 
     #[test]
     fn the_config_sheet_wears_only_its_own_colour() {
-        const LABELS: [&str; FIELDS] = ["language", "compile flags", "theme", "editor"];
+        const LABELS: [&str; FIELDS] = ["language", "compile flags", "theme", "compact", "editor"];
         const WIDTH: u16 = 80;
         const HEIGHT: u16 = 30;
 

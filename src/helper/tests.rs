@@ -2186,6 +2186,98 @@ fn a_theme_that_cannot_be_saved_goes_back() {
 }
 
 #[test]
+fn compact_setting_previews_saves_and_reverts() {
+    let root = temp_root("compact_config");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    let base = UserConfig {
+        extra_flags: vec!["-O2".to_string()],
+        ..Default::default()
+    };
+    assert!(fs_ops.save_config(&base));
+    let raw_off = std::fs::read_to_string(root.join("config.json")).unwrap();
+    assert!(
+        !raw_off.contains("compact"),
+        "false is not written: {raw_off}"
+    );
+
+    let mut helper = Helper::new(work.clone(), &fs_ops);
+    assert!(!helper.config_menu.compact, "loaded as false by default");
+
+    // Toggle via keys: live preview changes before saving, and every field fits at 80x24.
+    helper.handle_event(key(KeyCode::Char('c')));
+    for _ in 0..3 {
+        helper.handle_event(key(KeyCode::Tab));
+    }
+    helper.handle_event(key(KeyCode::Right));
+    assert!(helper.config_menu.compact, "previewed live");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    dump_screen(&terminal);
+    let screen = screen_text(&terminal);
+    for text in [
+        "language",
+        "compile flags",
+        "-O2",
+        "add a flag",
+        "theme",
+        "compact",
+        "‹ on ›",
+        "editor",
+        "opens problems with",
+        "submits as Codeforces language",
+    ] {
+        assert!(
+            screen.contains(text),
+            "{text:?} missing at 80x24:\n{screen}"
+        );
+    }
+
+    helper.handle_event(key(KeyCode::Esc));
+    assert!(helper.config_menu.compact, "stays at saved value");
+    let raw_on = std::fs::read_to_string(root.join("config.json")).unwrap();
+    assert!(raw_on.contains(r#""compact": true"#), "{raw_on}");
+    assert!(fs_ops.load_config().0.compact);
+
+    // Start-up picks up the saved value.
+    let mut helper = Helper::new(work, &fs_ops);
+    assert!(helper.config_menu.compact, "loaded at start-up");
+
+    // Toggle via mouse; a folder where config.json goes makes save fail and reverts it.
+    helper.handle_event(key(KeyCode::Char('c')));
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    click(&mut helper, &terminal, "‹ on ›");
+    assert!(!helper.config_menu.compact, "mouse previewed live");
+    std::fs::remove_file(root.join("config.json")).unwrap();
+    std::fs::create_dir_all(root.join("config.json/taken")).unwrap();
+    helper.handle_event(key(KeyCode::Esc));
+    assert_eq!(helper.status.tone(), Some(Tone::Error));
+    assert!(helper.config_menu.compact, "reverted when save failed");
+
+    // Restore config.json with compact: true, preview false, then import a problem.
+    std::fs::remove_dir_all(root.join("config.json")).unwrap();
+    assert!(fs_ops.save_config(&UserConfig {
+        compact: true,
+        ..base
+    }));
+    helper.handle_event(key(KeyCode::Char('c')));
+    for _ in 0..3 {
+        helper.handle_event(key(KeyCode::Tab));
+    }
+    helper.handle_event(key(KeyCode::Left));
+    assert!(!helper.config_menu.compact, "previewed live");
+    helper.new_problem(sample_problem());
+    assert!(matches!(helper.input_mode, InputMode::Normal));
+    assert!(
+        helper.config_menu.compact,
+        "reverted when an imported problem closed the sheet"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn external_command_loads_file_by_stem() {
     let root = temp_root("external");
     let fs_ops = FsOps::with_root(root.clone());

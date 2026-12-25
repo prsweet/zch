@@ -223,6 +223,9 @@ pub struct UserConfig {
     /// The colour theme: `prsweet`, `catppuccin`, `obsidian` or `daylight`.
     #[serde(default)]
     pub theme: crate::components::theme::ThemeName,
+    /// The compact layout: the slim one-line header and tighter footer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compact: bool,
     /// The editor's command: a program on `PATH`, or a path to one. zch
     /// decides the arguments, so a setting can't clash with them.
     #[serde(default = "default_editor", skip_serializing_if = "is_default_editor")]
@@ -249,6 +252,7 @@ impl Default for UserConfig {
             time_limit_multiplier: default_time_limit_multiplier(),
             cf_language_ids: HashMap::new(),
             theme: Default::default(),
+            compact: false,
             editor: default_editor(),
         }
     }
@@ -556,6 +560,21 @@ mod tests {
 
         let config: UserConfig = serde_json::from_str(r#"{"language":"Cpp"}"#).unwrap();
         assert_eq!(config.theme, ThemeName::Prsweet, "prsweet is the default");
+    }
+
+    #[test]
+    fn compact_setting_defaults_to_false_and_saves_only_when_true() {
+        let missing: UserConfig = serde_json::from_str(r#"{"language":"Cpp"}"#).unwrap();
+        assert!(!missing.compact);
+        assert!(!UserConfig::default().compact);
+        assert!(!serde_json::to_string(&missing).unwrap().contains("compact"));
+
+        let on: UserConfig = serde_json::from_str(r#"{"compact":true}"#).unwrap();
+        assert!(on.compact);
+        let saved = serde_json::to_string(&on).unwrap();
+        assert!(saved.contains(r#""compact":true"#), "{saved}");
+        let reloaded: UserConfig = serde_json::from_str(&saved).unwrap();
+        assert!(reloaded.compact);
     }
 
     #[test]
