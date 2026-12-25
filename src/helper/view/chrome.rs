@@ -10,10 +10,12 @@ pub(in crate::helper) const HELP_KEY: &str = "Ctrl-H";
 const SEGMENT_END: &str = "\u{e0b0}";
 
 impl Helper {
-    /// The header: one row on the raised surface, and the output of the last
-    /// directory command below it. `d` turns the row into the directory
-    /// console.
+    /// The header on the raised surface, with the output of the last
+    /// directory command below it. Full puts the app bar above the folder
+    /// path, and `d` turns the folder row into the directory console; compact
+    /// shares one row between them, and `d` takes that row over.
     pub(in crate::helper) fn draw_header(&mut self, frame: &mut Frame, area: Rect, now: Instant) {
+        let layout = frame_layout(self.config_menu.compact);
         ui::fill(frame, area, theme::surface());
         // An eighth of the row above belongs to the canvas, as an eighth of
         // the one below belongs to the rule.
@@ -27,22 +29,59 @@ impl Helper {
         self.header_area = area;
         self.header_text.clear();
         let area = inset(area);
-        let content = Rect {
+        let top = Rect {
             y: area.y + HEADER_PAD,
-            height: area.height.saturating_sub(HEADER_PAD),
+            height: 1,
             ..area
         };
-        let row = Rect {
-            height: 1,
-            ..content
+        let path = Rect {
+            y: top.y + layout.app_bar_rows,
+            height: area.height.saturating_sub(layout.header_rows(0)),
+            ..area
         };
-        if self.input_mode == InputMode::Directory {
-            self.dir_terminal.draw_path(frame, row, true, now);
+        let path_row = Rect { height: 1, ..path };
+        let directory = self.input_mode == InputMode::Directory;
+        if layout.app_bar_rows > 0 {
+            self.draw_full_app_bar(frame, top, now);
+            self.dir_terminal.draw_path(frame, path_row, directory, now);
+            if !directory {
+                let folder = Rect {
+                    width: path_row.width.min(self.dir_terminal.path_width() as u16),
+                    ..path_row
+                };
+                self.header_text.push((HeaderItem::Folder, folder));
+            }
+            self.text_regions.push(top);
+        } else if directory {
+            self.dir_terminal.draw_path(frame, path_row, true, now);
         } else {
-            self.draw_app_bar(frame, row, now);
+            self.draw_app_bar(frame, path_row, now);
         }
-        self.dir_terminal.draw_output(frame, content, now);
-        self.text_regions.push(content);
+        self.dir_terminal.draw_output(frame, path, now);
+        self.text_regions.push(path);
+    }
+
+    /// Full layout's top row: `zch  v3.2.0` on the left, the loaded problem
+    /// on the right. The folder path has its own row below, so the two never
+    /// compete for width.
+    fn draw_full_app_bar(&mut self, frame: &mut Frame, row: Rect, now: Instant) {
+        let mut left = wordmark();
+        left.push(Span::styled(
+            format!("  v{}", env!("CARGO_PKG_VERSION")),
+            Style::new().fg(theme::faint()),
+        ));
+        let left = Line::from(left);
+        let right = self.problem_label(row, left.width(), now);
+        let label = right.width() as u16;
+        ui::row(frame, row, left, right);
+        if self.active_problem.is_some() {
+            let label = Rect {
+                x: row.right().saturating_sub(label),
+                width: label,
+                ..row
+            };
+            self.header_text.push((HeaderItem::Problem, label));
+        }
     }
 
     /// `zch   ~ › cp › round912` on the left, the loaded problem on the right.

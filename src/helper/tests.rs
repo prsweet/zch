@@ -774,17 +774,20 @@ fn test_case_list_reserves_a_scroll_viewport() {
     let mut helper = Helper::new(work, &fs_ops);
     helper.new_problem(sample_problem());
     let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
-    terminal.draw(|f| helper.draw(f)).unwrap();
+    for (compact, expected_y) in [(false, 6), (true, 4)] {
+        helper.config_menu.compact = compact;
+        terminal.draw(|f| helper.draw(f)).unwrap();
 
-    assert_eq!(
-        helper.tc_list.testcases[0].area.rect.x,
-        crate::components::ui::GUTTER,
-        "cases keep the screen's gutter on both sides"
-    );
-    assert_eq!(
-        helper.tc_list.testcases[0].area.rect.y, 4,
-        "the first case sits under the padded header, the rule and one quiet row"
-    );
+        assert_eq!(
+            helper.tc_list.testcases[0].area.rect.x,
+            crate::components::ui::GUTTER,
+            "cases keep the screen's gutter on both sides"
+        );
+        assert_eq!(
+            helper.tc_list.testcases[0].area.rect.y, expected_y,
+            "compact={compact}: the first case sits under the header, the rule and one quiet row"
+        );
+    }
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1882,46 +1885,52 @@ fn every_area_is_in_place_at_each_size() {
     let mut helper = judged_helper(work, &fs_ops);
     helper.handle_event(key(KeyCode::Char('d')));
 
-    // The minimum, a narrow split, and a wide window.
-    let minimum = (crate::components::splash::MIN_WIDTH, 21);
-    for (width, height) in [minimum, (60, 30), (110, 35)] {
-        helper.dir_terminal.clear_output();
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|f| helper.draw(f)).unwrap();
-        dump_screen(&terminal);
-        let screen = screen_text(&terminal);
-        assert!(!screen.contains("too small"), "{screen}");
-        assert!(screen.contains("Submissions"), "{screen}");
-        assert!(row_text(&terminal, height - 1).contains("help"), "{screen}");
-        assert_eq!(helper.tc_list.testcases[1].row_height(), 11);
+    // The minimum for each layout, a narrow split, and a wide window.
+    for compact in [false, true] {
+        helper.config_menu.compact = compact;
+        let minimum = (
+            crate::components::splash::MIN_WIDTH,
+            view::frame_layout(compact).min_height(),
+        );
+        for (width, height) in [minimum, (60, 30), (110, 35)] {
+            helper.dir_terminal.clear_output();
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            dump_screen(&terminal);
+            let screen = screen_text(&terminal);
+            assert!(!screen.contains("too small"), "{screen}");
+            assert!(screen.contains("Submissions"), "{screen}");
+            assert!(row_text(&terminal, height - 1).contains("help"), "{screen}");
+            assert_eq!(helper.tc_list.testcases[1].row_height(), 11);
 
-        let buffer = terminal.backend().buffer();
-        for tc in &helper.tc_list.testcases {
-            let boxes = [tc.input_box.rect, tc.expected_box.rect, tc.got_box.rect];
-            for (rect, text) in boxes.into_iter().zip(tc.text_regions()) {
-                if !rect.is_empty() {
-                    assert_eq!(buffer[(rect.x, rect.y)].symbol(), "▐", "{rect:?}\n{screen}");
+            let buffer = terminal.backend().buffer();
+            for tc in &helper.tc_list.testcases {
+                let boxes = [tc.input_box.rect, tc.expected_box.rect, tc.got_box.rect];
+                for (rect, text) in boxes.into_iter().zip(tc.text_regions()) {
+                    if !rect.is_empty() {
+                        assert_eq!(buffer[(rect.x, rect.y)].symbol(), "▐", "{rect:?}\n{screen}");
+                    }
+                    assert_eq!(text.intersection(rect), text, "text stays in its box");
                 }
-                assert_eq!(text.intersection(rect), text, "text stays in its box");
             }
-        }
 
-        type_text(&mut helper, "ls");
-        helper.handle_event(key(KeyCode::Enter));
-        terminal.draw(|f| helper.draw(f)).unwrap();
-        dump_screen(&terminal);
-        let listing = (0..height)
-            .find(|y| row_text(&terminal, *y).contains("round912/"))
-            .expect("the listing");
-        assert_eq!(row_text(&terminal, listing - 1).trim(), "", "ls gap");
+            type_text(&mut helper, "ls");
+            helper.handle_event(key(KeyCode::Enter));
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            dump_screen(&terminal);
+            let listing = (0..height)
+                .find(|y| row_text(&terminal, *y).contains("round912/"))
+                .expect("the listing");
+            assert_eq!(row_text(&terminal, listing - 1).trim(), "", "ls gap");
+        }
     }
 
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The header is always one row, padded by all but the edge of the rows
-/// around it: the folder's parents
-/// give way first, then the problem's name. `d` turns it into the console.
+/// In the compact layout, the header is one row, padded by all but the edge
+/// of the rows around it: the folder's parents give way first, then the
+/// problem's name. `d` turns it into the console.
 #[test]
 fn the_header_is_one_line_that_becomes_the_console() {
     let root = temp_root("header");
@@ -1929,6 +1938,7 @@ fn the_header_is_one_line_that_becomes_the_console() {
     let work = root.join("problems").join("round912");
     std::fs::create_dir_all(work.join("extra")).unwrap();
     let mut helper = judged_helper(work, &fs_ops);
+    helper.config_menu.compact = true;
 
     let draw = |helper: &mut Helper, width: u16| {
         let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
@@ -1986,6 +1996,7 @@ fn the_header_card_shows_and_copies_what_is_under_the_pointer() {
     let work = root.join("problems");
     std::fs::create_dir_all(&work).unwrap();
     let mut helper = judged_helper(work, &fs_ops);
+    helper.config_menu.compact = true;
     let name = "H__Recover_Binary_Search_Tree_From_Its_Preorder";
     helper.active_problem.as_mut().unwrap().name = name.into();
     let path = "/cp/learncp/data-structures/binary-tree";
@@ -2095,45 +2106,49 @@ fn text_areas_follow_a_half_scrolled_case() {
     }
 
     let mut terminal = Terminal::new(TestBackend::new(60, 23)).unwrap();
-    let body_height = {
-        terminal.draw(|f| helper.draw(f)).unwrap();
-        helper.tc_list.available_height
-    };
-    let total: usize = helper
-        .tc_list
-        .testcases
-        .iter()
-        .map(TestCase::row_height)
-        .sum();
-    assert!(total > body_height, "the list must scroll");
-    for scroll in 0..=total - body_height {
-        // The wheel path, so the draw does not scroll back.
-        helper.tc_list.scroll_row = scroll;
-        terminal.draw(|f| helper.draw(f)).unwrap();
-        let screen = screen_text(&terminal);
-        let buffer = terminal.backend().buffer();
-        let list_rows = 4..4 + body_height as u16;
-        for tc in &helper.tc_list.testcases {
-            for (pane, text) in [&tc.input_box, &tc.expected_box, &tc.got_box]
-                .into_iter()
-                .zip(tc.text_regions())
-            {
-                if pane.rect.is_empty() {
-                    continue;
-                }
-                // Every row with text on it can be selected.
-                let text_x = pane.rect.x + 3;
-                for y in pane.rect.top()..pane.rect.bottom() {
-                    let edge = buffer[(pane.rect.x, y)].symbol();
-                    if edge == "▐" && buffer[(text_x, y)].symbol() != " " {
-                        assert!(text.contains((text_x, y).into()), "{scroll}\n{screen}");
+    for (compact, list_top) in [(false, 6u16), (true, 4u16)] {
+        helper.config_menu.compact = compact;
+        helper.tc_list.scroll_row = 0;
+        let body_height = {
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            helper.tc_list.available_height
+        };
+        let total: usize = helper
+            .tc_list
+            .testcases
+            .iter()
+            .map(TestCase::row_height)
+            .sum();
+        assert!(total > body_height, "the list must scroll");
+        for scroll in 0..=total - body_height {
+            // The wheel path, so the draw does not scroll back.
+            helper.tc_list.scroll_row = scroll;
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            let screen = screen_text(&terminal);
+            let buffer = terminal.backend().buffer();
+            let list_rows = list_top..list_top + body_height as u16;
+            for tc in &helper.tc_list.testcases {
+                for (pane, text) in [&tc.input_box, &tc.expected_box, &tc.got_box]
+                    .into_iter()
+                    .zip(tc.text_regions())
+                {
+                    if pane.rect.is_empty() {
+                        continue;
                     }
+                    // Every row with text on it can be selected.
+                    let text_x = pane.rect.x + 3;
+                    for y in pane.rect.top()..pane.rect.bottom() {
+                        let edge = buffer[(pane.rect.x, y)].symbol();
+                        if edge == "▐" && buffer[(text_x, y)].symbol() != " " {
+                            assert!(text.contains((text_x, y).into()), "{scroll}\n{screen}");
+                        }
+                    }
+                    assert!(
+                        text.is_empty()
+                            || (list_rows.contains(&text.y) && text.bottom() <= list_rows.end),
+                        "{text:?} leaves the list\n{screen}"
+                    );
                 }
-                assert!(
-                    text.is_empty()
-                        || (list_rows.contains(&text.y) && text.bottom() <= list_rows.end),
-                    "{text:?} leaves the list\n{screen}"
-                );
             }
         }
     }
@@ -2162,7 +2177,10 @@ fn a_theme_that_cannot_be_saved_goes_back() {
     let saved = theme::active();
     assert_ne!(saved, theme::ThemeName::Prsweet, "previewed");
     // The whole sheet fits at the minimum size.
-    let (width, height) = (crate::components::splash::MIN_WIDTH, 21);
+    let (width, height) = (
+        crate::components::splash::MIN_WIDTH,
+        view::FULL.min_height(),
+    );
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(|f| helper.draw(f)).unwrap();
     dump_screen(&terminal);
@@ -2564,6 +2582,7 @@ fn screens_render_at_the_floor_and_wide() {
     };
 
     let mut helper = Helper::new(work.clone(), &fs_ops);
+    helper.config_menu.compact = true;
     check(&mut helper, "splash");
 
     helper.new_problem(sample_problem());
@@ -2909,77 +2928,95 @@ fn every_sheet_can_be_answered_with_the_mouse() {
         ),
     ];
     for (title, keys, buttons) in sheets {
-        for (width, height) in [(crate::components::splash::MIN_WIDTH, 21), (100, 30)] {
-            let folder = work.join("round912");
-            let open = || {
-                // From scratch: the last one may have deleted something.
-                let _ = std::fs::remove_dir_all(&root);
-                let fs_ops = FsOps::with_root(root.clone());
-                std::fs::create_dir_all(&folder).unwrap();
-                let mut helper = judged_helper(work.clone(), &fs_ops);
-                let problem = helper.active_problem.as_mut().unwrap();
-                problem.original = Some(problem.test_cases[..1].to_vec());
-                press(&mut helper, keys);
-                match title {
-                    "Remove round912/" => {
-                        type_text(&mut helper, "rm -r round912");
-                        press(&mut helper, &[enter]);
+        for compact in [false, true] {
+            let min_height = view::frame_layout(compact).min_height();
+            let min_top = if compact { 4 } else { 6 };
+            let header_rule = if compact { 2 } else { 4 };
+            for (width, height) in [
+                (crate::components::splash::MIN_WIDTH, min_height),
+                (100, 30),
+            ] {
+                let folder = work.join("round912");
+                let open = || {
+                    // From scratch: the last one may have deleted something.
+                    let _ = std::fs::remove_dir_all(&root);
+                    let fs_ops = FsOps::with_root(root.clone());
+                    assert!(fs_ops.save_config(&UserConfig {
+                        compact,
+                        ..Default::default()
+                    }));
+                    std::fs::create_dir_all(&folder).unwrap();
+                    let mut helper = judged_helper(work.clone(), &fs_ops);
+                    let problem = helper.active_problem.as_mut().unwrap();
+                    problem.original = Some(problem.test_cases[..1].to_vec());
+                    press(&mut helper, keys);
+                    match title {
+                        "Remove round912/" => {
+                            type_text(&mut helper, "rm -r round912");
+                            press(&mut helper, &[enter]);
+                        }
+                        "Keys · normal" => helper.show_help = true,
+                        _ => {}
                     }
-                    "Keys · normal" => helper.show_help = true,
-                    _ => {}
+                    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                    terminal.draw(|f| helper.draw(f)).unwrap();
+                    (helper, terminal)
+                };
+                let (mut helper, terminal) = open();
+                dump_screen(&terminal);
+                let screen = screen_text(&terminal);
+                let top = (0..height)
+                    .find(|y| row_text(&terminal, *y).trim_start().starts_with(title))
+                    .unwrap_or_else(|| panic!("{title} (compact={compact}):\n{screen}"));
+                assert!(
+                    top >= min_top,
+                    "{title} (compact={compact}) covers the header:\n{screen}"
+                );
+                // Its own rule, or the header's when it reaches up to that.
+                let (rule, line) = if top == min_top {
+                    (header_rule, '▁')
+                } else {
+                    (top - 1, '▔')
+                };
+                assert!(
+                    row_text(&terminal, rule).starts_with(line),
+                    "{title} (compact={compact}):\n{screen}"
+                );
+                assert_eq!(row_text(&terminal, height - 2).trim(), "", "{screen}");
+                let console = row_text(&terminal, height - 1);
+                let help = usize::from(title != "Keys · normal");
+                assert_eq!(console.matches('[').count(), help, "{console}");
+
+                let title_row = row_text(&terminal, top);
+                let Some((cancel, action)) = buttons else {
+                    assert!(title_row.trim_end().ends_with("[close esc]"), "{title_row}");
+                    click(&mut helper, &terminal, "[close esc]");
+                    assert!(helper.open_sheet().is_none(), "{title} closes");
+                    continue;
+                };
+                assert_eq!(title_row.trim(), title);
+                let row = row_text(&terminal, height - 3);
+                let wanted = format!("[{cancel} esc]  [{action} ⏎]");
+                assert!(row.trim_end().ends_with(&wanted), "{row}");
+
+                click(&mut helper, &terminal, &format!("[{cancel} esc]"));
+                assert!(helper.open_sheet().is_none(), "{title} is cancelled");
+                assert_eq!(helper.tc_list.testcases.len(), 3);
+                assert!(folder.exists());
+
+                let (mut helper, terminal) = open();
+                let sent = click(&mut helper, &terminal, &format!("[{action} ⏎]"));
+                assert!(
+                    helper.open_sheet().is_none() || title == "Quit?",
+                    "{title} is answered"
+                );
+                match title {
+                    "Delete case 2" => assert_eq!(helper.tc_list.testcases.len(), 2),
+                    "Original samples" => assert_eq!(helper.tc_list.testcases.len(), 1),
+                    "Remove round912/" => assert!(!folder.exists()),
+                    "Quit?" => assert!(matches!(sent, Some(ToHelper(HelperCommand::Quit)))),
+                    _ => assert!(matches!(sent, Some(ToSubmitter(_)))),
                 }
-                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-                terminal.draw(|f| helper.draw(f)).unwrap();
-                (helper, terminal)
-            };
-            let (mut helper, terminal) = open();
-            dump_screen(&terminal);
-            let screen = screen_text(&terminal);
-            let top = (0..height)
-                .find(|y| row_text(&terminal, *y).trim_start().starts_with(title))
-                .unwrap_or_else(|| panic!("{title}:\n{screen}"));
-            assert!(top >= 4, "{title} covers the header:\n{screen}");
-            // Its own rule, or the header's when it reaches up to that.
-            let (rule, line) = if top == 4 {
-                (2, '▁')
-            } else {
-                (top - 1, '▔')
-            };
-            assert!(row_text(&terminal, rule).starts_with(line), "{screen}");
-            assert_eq!(row_text(&terminal, height - 2).trim(), "", "{screen}");
-            let console = row_text(&terminal, height - 1);
-            let help = usize::from(title != "Keys · normal");
-            assert_eq!(console.matches('[').count(), help, "{console}");
-
-            let title_row = row_text(&terminal, top);
-            let Some((cancel, action)) = buttons else {
-                assert!(title_row.trim_end().ends_with("[close esc]"), "{title_row}");
-                click(&mut helper, &terminal, "[close esc]");
-                assert!(helper.open_sheet().is_none(), "{title} closes");
-                continue;
-            };
-            assert_eq!(title_row.trim(), title);
-            let row = row_text(&terminal, height - 3);
-            let wanted = format!("[{cancel} esc]  [{action} ⏎]");
-            assert!(row.trim_end().ends_with(&wanted), "{row}");
-
-            click(&mut helper, &terminal, &format!("[{cancel} esc]"));
-            assert!(helper.open_sheet().is_none(), "{title} is cancelled");
-            assert_eq!(helper.tc_list.testcases.len(), 3);
-            assert!(folder.exists());
-
-            let (mut helper, terminal) = open();
-            let sent = click(&mut helper, &terminal, &format!("[{action} ⏎]"));
-            assert!(
-                helper.open_sheet().is_none() || title == "Quit?",
-                "{title} is answered"
-            );
-            match title {
-                "Delete case 2" => assert_eq!(helper.tc_list.testcases.len(), 2),
-                "Original samples" => assert_eq!(helper.tc_list.testcases.len(), 1),
-                "Remove round912/" => assert!(!folder.exists()),
-                "Quit?" => assert!(matches!(sent, Some(ToHelper(HelperCommand::Quit)))),
-                _ => assert!(matches!(sent, Some(ToSubmitter(_)))),
             }
         }
     }
@@ -3029,57 +3066,65 @@ fn the_config_works_with_the_mouse() {
     let fs_ops = FsOps::with_root(root.clone());
     let work = root.join("problems");
     std::fs::create_dir_all(&work).unwrap();
-    for (width, height) in [(crate::components::splash::MIN_WIDTH, 21), (100, 30)] {
-        let before = UserConfig {
-            extra_flags: vec!["-O2".to_string()],
-            ..Default::default()
-        };
-        assert!(fs_ops.save_config(&before));
-        let mut helper = judged_helper(work.clone(), &fs_ops);
-        helper.handle_event(key(KeyCode::Char('c')));
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        let mut step = |helper: &mut Helper, text: &str| {
-            terminal.draw(|f| helper.draw(f)).unwrap();
-            click(helper, &terminal, text);
-            terminal.draw(|f| helper.draw(f)).unwrap();
-            dump_screen(&terminal);
-            screen_text(&terminal)
-        };
+    for compact in [false, true] {
+        let min_height = view::frame_layout(compact).min_height();
+        for (width, height) in [
+            (crate::components::splash::MIN_WIDTH, min_height),
+            (100, 30),
+        ] {
+            let before = UserConfig {
+                extra_flags: vec!["-O2".to_string()],
+                compact,
+                ..Default::default()
+            };
+            assert!(fs_ops.save_config(&before));
+            let mut helper = judged_helper(work.clone(), &fs_ops);
+            helper.handle_event(key(KeyCode::Char('c')));
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            let mut step = |helper: &mut Helper, text: &str| {
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                click(helper, &terminal, text);
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                dump_screen(&terminal);
+                screen_text(&terminal)
+            };
 
-        step(&mut helper, "add a flag");
-        type_text(&mut helper, "-Wall");
-        let screen = step(&mut helper, "[Add ⏎]");
-        assert!(screen.contains("-Wall"), "{screen}");
+            step(&mut helper, "add a flag");
+            type_text(&mut helper, "-Wall");
+            let screen = step(&mut helper, "[Add ⏎]");
+            assert!(screen.contains("-Wall"), "{screen}");
 
-        // × asks; Cancel goes back to the list, not to picking a flag. The
-        // small screen shows one flag at a time, the one added last.
-        let listed = |screen: &str, flag: &str| screen.contains(&format!("  {flag} "));
-        let (gone, kept) = if listed(&screen, "-O2") {
-            ("-O2", "-Wall")
-        } else {
-            ("-Wall", "-O2")
-        };
-        let screen = step(&mut helper, "[×]");
-        assert!(screen.contains("[Cancel esc]  [Remove ⏎]"), "{screen}");
-        assert!(!screen.contains("[close esc]"), "one way out: {screen}");
-        let screen = step(&mut helper, "[Cancel esc]");
-        assert!(listed(&screen, gone), "{screen}");
-        assert!(screen.contains("[close esc]"), "{screen}");
-        step(&mut helper, "[×]");
-        let screen = step(&mut helper, "[Remove ⏎]");
-        assert!(!listed(&screen, gone), "{screen}");
+            // × asks; Cancel goes back to the list, not to picking a flag. The
+            // small screen shows one flag at a time, the one added last.
+            let listed = |screen: &str, flag: &str| screen.contains(&format!("  {flag} "));
+            let (gone, kept) = if listed(&screen, "-O2") {
+                ("-O2", "-Wall")
+            } else {
+                ("-Wall", "-O2")
+            };
+            let screen = step(&mut helper, "[×]");
+            assert!(screen.contains("[Cancel esc]  [Remove ⏎]"), "{screen}");
+            assert!(!screen.contains("[close esc]"), "one way out: {screen}");
+            let screen = step(&mut helper, "[Cancel esc]");
+            assert!(listed(&screen, gone), "{screen}");
+            assert!(screen.contains("[close esc]"), "{screen}");
+            step(&mut helper, "[×]");
+            let screen = step(&mut helper, "[Remove ⏎]");
+            assert!(!listed(&screen, gone), "{screen}");
 
-        // Each language has its own flags, so there and back.
-        let screen = step(&mut helper, "+ ›");
-        assert!(screen.contains("‹ Python 3 ›"), "{screen}");
-        assert!(!listed(&screen, kept), "{screen}");
-        let screen = step(&mut helper, "‹ ");
-        assert!(screen.contains("‹ C++ ›"), "{screen}");
-        step(&mut helper, "[close esc]");
-        assert!(matches!(helper.input_mode, InputMode::Normal));
-        let (saved, _) = fs_ops.load_config();
-        assert_eq!(saved.extra_flags, [kept]);
-        assert_eq!(saved.language, before.language);
+            // Each language has its own flags, so there and back.
+            let screen = step(&mut helper, "+ ›");
+            assert!(screen.contains("‹ Python 3 ›"), "{screen}");
+            assert!(!listed(&screen, kept), "{screen}");
+            let screen = step(&mut helper, "‹ ");
+            assert!(screen.contains("‹ C++ ›"), "{screen}");
+            step(&mut helper, "[close esc]");
+            assert!(matches!(helper.input_mode, InputMode::Normal));
+            let (saved, _) = fs_ops.load_config();
+            assert_eq!(saved.extra_flags, [kept]);
+            assert_eq!(saved.language, before.language);
+            assert_eq!(saved.compact, compact);
+        }
     }
 
     let _ = std::fs::remove_dir_all(&root);
@@ -3119,6 +3164,566 @@ fn the_footer_names_actions_and_the_help_names_keys() {
         assert!(help.contains(&format!("  {name} ")), "{name}: {help}");
     }
     assert!(help.contains("Ctrl-H"), "{help}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn both_layouts_stack_header_body_footer_and_rules() {
+    let root = temp_root("both_stack");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("cp").join("round912");
+    std::fs::create_dir_all(&work).unwrap();
+    let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let min_w = crate::components::splash::MIN_WIDTH;
+
+    for compact in [false, true] {
+        let layout = view::frame_layout(compact);
+        let min_h = layout.min_height();
+        let header_h = layout.header_rows(1);
+        let rule_y = header_h;
+        let body_top = rule_y + 2;
+        let mut helper = judged_helper(work.clone(), &fs_ops);
+        helper.motion.flash = None;
+        helper.config_menu.compact = compact;
+
+        let mut case_heights = Vec::new();
+        for (width, height) in [(min_w, min_h), (80, 24), (120, 35)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            let screen = screen_text(&terminal);
+            if std::env::var("ZCH_DUMP").is_ok() {
+                let name = if compact { "compact" } else { "full" };
+                println!("── {name} {width}x{height} ──\n{screen}");
+            }
+            let buf = terminal.backend().buffer();
+
+            // Header top edge and raised surface.
+            assert_eq!(buf[(0, 0)].symbol(), "▔", "{screen}");
+            assert_eq!(buf[(0, 0)].fg, theme::bg());
+            assert_eq!(buf[(0, 0)].bg, theme::surface());
+            assert_eq!(helper.header_area, Rect::new(0, 0, width, header_h));
+
+            if compact {
+                let row1 = row_text(&terminal, 1);
+                assert!(row1.contains("zch") && row1.contains("round912"), "{row1}");
+                if width >= 80 {
+                    assert!(row1.contains(" › "), "{row1}");
+                }
+                assert!(row1.contains("● E_Prime_Destruction"), "{row1}");
+                assert!(!row1.contains(&version), "{row1}");
+                assert_eq!(buf[(0, 1)].bg, theme::surface());
+            } else {
+                let row1 = row_text(&terminal, 1);
+                let row2 = row_text(&terminal, 2);
+                let row3 = row_text(&terminal, 3);
+                assert!(row1.contains("zch") && row1.contains(&version), "{row1}");
+                assert!(row1.trim_end().ends_with("● E_Prime_Destruction"), "{row1}");
+                assert_eq!(row2.trim(), "", "{screen}");
+                assert_eq!(buf[(0, 2)].bg, theme::surface());
+                assert!(row3.contains(" › ") && row3.contains("round912"), "{row3}");
+                assert!(!row3.contains("E_Prime_Destruction"), "{row3}");
+                assert_eq!(buf[(0, 3)].bg, theme::surface());
+            }
+
+            // Progress rule touches the header block with no gap.
+            assert_eq!(buf[(0, rule_y)].symbol(), "▁", "{screen}");
+            assert_eq!(buf[(0, rule_y)].bg, theme::surface());
+            assert_eq!(buf[(0, rule_y)].fg, theme::border());
+
+            // Blank row above the cases, and same case spacing in both layouts.
+            assert_eq!(row_text(&terminal, rule_y + 1).trim(), "", "{screen}");
+            assert_eq!(helper.tc_list.testcases[0].area.rect.y, body_top);
+            case_heights.push(helper.tc_list.testcases[1].row_height());
+
+            // Footer: console at bottom, submissions above (with pad in full only).
+            let console_y = height - 1;
+            assert_eq!(buf[(width - 1, console_y)].bg, theme::surface());
+            assert!(row_text(&terminal, console_y).contains("[help]"));
+            let subs = helper.submissions_area;
+            assert_eq!(subs.height, 2, "title + 1 submission row: {subs:?}");
+            assert_eq!(subs.bottom() + layout.footer_pad, console_y);
+            if compact {
+                assert_eq!(subs.bottom(), console_y);
+            } else {
+                assert_eq!(row_text(&terminal, console_y - 1).trim(), "", "{screen}");
+                assert_eq!(buf[(0, console_y - 1)].bg, theme::bg());
+            }
+            // Footer rule touches the submissions title row, with a blank row above it.
+            assert_eq!(buf[(0, subs.y - 1)].symbol(), "▁", "{screen}");
+            assert_eq!(buf[(0, subs.y - 1)].fg, theme::border());
+            assert_eq!(row_text(&terminal, subs.y - 2).trim(), "", "{screen}");
+
+            // Clicking a footer button where it is drawn works in both layouts.
+            if width >= 120 {
+                click(&mut helper, &terminal, "[config]");
+                assert_eq!(helper.input_mode, InputMode::Config);
+                helper.handle_event(key(KeyCode::Esc));
+                assert_eq!(helper.input_mode, InputMode::Normal);
+            } else {
+                click(&mut helper, &terminal, "[help]");
+                assert!(helper.show_help);
+                helper.handle_event(key(KeyCode::Esc));
+                assert!(!helper.show_help);
+            }
+        }
+        assert!(case_heights.iter().all(|&h| h == 11), "{case_heights:?}");
+
+        // Without submissions, the footer rule sits right on the console in both layouts.
+        helper.submissions.clear();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        let buf = terminal.backend().buffer();
+        assert_eq!(helper.submissions_area.height, 0);
+        assert_eq!(buf[(0, 22)].symbol(), "▁");
+        assert_eq!(row_text(&terminal, 21).trim(), "");
+    }
+
+    // Compare body case geometry side by side at 80x24: only header/footer differ.
+    let mut full = judged_helper(work.clone(), &fs_ops);
+    full.config_menu.compact = false;
+    let mut compact = judged_helper(work, &fs_ops);
+    compact.config_menu.compact = true;
+    let mut tf = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let mut tc = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    tf.draw(|f| full.draw(f)).unwrap();
+    tc.draw(|f| compact.draw(f)).unwrap();
+    for (a, b) in full
+        .tc_list
+        .testcases
+        .iter()
+        .zip(&compact.tc_list.testcases)
+    {
+        assert_eq!(a.row_height(), b.row_height());
+        if !a.area.rect.is_empty() && !b.area.rect.is_empty() {
+            assert_eq!(a.area.rect.width, b.area.rect.width);
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn both_layouts_support_directory_console_and_output() {
+    let root = temp_root("both_dir");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems").join("round912");
+    std::fs::create_dir_all(work.join("extra")).unwrap();
+    let min_w = crate::components::splash::MIN_WIDTH;
+
+    for compact in [false, true] {
+        let layout = view::frame_layout(compact);
+        let min_h = layout.min_height();
+        let mut helper = judged_helper(work.clone(), &fs_ops);
+        helper.motion.flash = None;
+        helper.config_menu.compact = compact;
+        helper.handle_event(key(KeyCode::Char('d')));
+
+        for (width, height) in [(min_w, min_h), (80, 24)] {
+            helper.dir_terminal.clear_output();
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            let prompt_y = if compact { 1 } else { 3 };
+            assert!(row_text(&terminal, prompt_y).contains("❯ "), "prompt");
+            if compact {
+                assert!(
+                    !helper
+                        .header_text
+                        .iter()
+                        .any(|(i, _)| *i == HeaderItem::Folder)
+                );
+                assert!(helper.header_text.is_empty());
+            } else {
+                assert!(row_text(&terminal, 1).contains("zch"));
+                assert!(row_text(&terminal, 1).contains("● E_Prime_Destruction"));
+                assert!(
+                    helper
+                        .header_text
+                        .iter()
+                        .any(|(i, _)| *i == HeaderItem::Problem)
+                );
+                assert!(
+                    !helper
+                        .header_text
+                        .iter()
+                        .any(|(i, _)| *i == HeaderItem::Folder)
+                );
+            }
+
+            type_text(&mut helper, "ls");
+            helper.handle_event(key(KeyCode::Enter));
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            let screen = screen_text(&terminal);
+            if std::env::var("ZCH_DUMP").is_ok() {
+                let name = if compact { "compact" } else { "full" };
+                println!("── {name} dir+ls {width}x{height} ──\n{screen}");
+            }
+            assert_eq!(row_text(&terminal, prompt_y + 1).trim(), "", "{screen}");
+            assert!(
+                row_text(&terminal, prompt_y + 2).contains("extra/"),
+                "{screen}"
+            );
+            let rule_y = layout.header_rows(3);
+            assert!(row_text(&terminal, rule_y).starts_with('▁'), "{screen}");
+            assert_eq!(helper.header_area.height, rule_y);
+
+            // Dialogs stay below the expanded header rule and above the console.
+            helper.show_help = true;
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            let help_screen = screen_text(&terminal);
+            let help_top = (0..height)
+                .find(|y| row_text(&terminal, *y).trim_start().starts_with("Keys · "))
+                .unwrap_or_else(|| panic!("no help sheet:\n{help_screen}"));
+            assert!(help_top > rule_y, "{help_screen}");
+            assert!(help_screen.contains("[close esc]"), "{help_screen}");
+            helper.show_help = false;
+
+            // `rm -r` confirmation sheet also fits at the minimum with ls output forced on.
+            type_text(&mut helper, "rm -r extra");
+            helper.handle_event(key(KeyCode::Enter));
+            assert!(helper.dir_terminal.removal().is_some());
+            helper.dir_terminal.output = Some(crate::components::dir_terminal::DirOutput {
+                tone: Tone::Info,
+                text: "extra/".into(),
+                entries: Vec::new(),
+            });
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            let rm_screen = screen_text(&terminal);
+            let rm_top = (0..height)
+                .find(|y| {
+                    row_text(&terminal, *y)
+                        .trim_start()
+                        .starts_with("Remove extra/")
+                })
+                .unwrap_or_else(|| panic!("no remove sheet:\n{rm_screen}"));
+            assert!(rm_top > rule_y, "{rm_screen}");
+            assert!(
+                rm_screen.contains("[Cancel esc]  [Remove ⏎]"),
+                "{rm_screen}"
+            );
+            helper.handle_event(key(KeyCode::Esc));
+            assert!(helper.dir_terminal.removal().is_none());
+        }
+
+        // Closing the console restores the resting header height.
+        helper.handle_event(key(KeyCode::Esc));
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        assert_eq!(helper.header_area.height, layout.header_rows(1));
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn both_layouts_support_header_hover_card_and_copy() {
+    let root = temp_root("both_card");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    let name = "H__Recover_Binary_Search_Tree_From_Its_Preorder";
+    let path = "/cp/learncp/data-structures/binary-tree-round912";
+
+    for compact in [false, true] {
+        let mut helper = judged_helper(work.clone(), &fs_ops);
+        helper.motion.flash = None;
+        helper.config_menu.compact = compact;
+        helper.active_problem.as_mut().unwrap().name = name.into();
+        helper.dir_terminal.cur_dir = PathBuf::from(path);
+        let layout = view::frame_layout(compact);
+        let header_rule_y = layout.header_rows(1);
+        let card_y = header_rule_y + 1;
+
+        let mut terminal = Terminal::new(TestBackend::new(64, 24)).unwrap();
+        let draw = |helper: &mut Helper, terminal: &mut Terminal<TestBackend>| {
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            let screen = screen_text(terminal);
+            if std::env::var("ZCH_DUMP").is_ok() {
+                let kind = if compact { "compact" } else { "full" };
+                println!("── {kind} card ──\n{screen}");
+            }
+            (card_y..24)
+                .map(|y| row_text(terminal, y))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        draw(&mut helper, &mut terminal);
+        let anchor_of = |helper: &Helper, item| {
+            helper
+                .header_text
+                .iter()
+                .find(|(i, _)| *i == item)
+                .unwrap()
+                .1
+        };
+        let folder_rect = anchor_of(&helper, HeaderItem::Folder);
+        let problem_rect = anchor_of(&helper, HeaderItem::Problem);
+        if compact {
+            assert_eq!(folder_rect.y, 1);
+            assert_eq!(problem_rect.y, 1);
+            // Current folder stays visible even when parents give way to a long problem.
+            assert!(row_text(&terminal, 1).contains("binary-tree-round912"));
+        } else {
+            assert_eq!(problem_rect.y, 1);
+            assert_eq!(folder_rect.y, 3);
+            // In full, long path and long problem do not compete for width.
+            assert!(row_text(&terminal, 3).contains(" › "));
+            assert!(row_text(&terminal, 3).contains("binary-tree-round912"));
+            assert!(row_text(&terminal, 1).contains("H__Recover_Binary_Search_Tree"));
+        }
+
+        // Open Problem card, then move straight down to it across every row in
+        // between (including the folder row in full mode!).
+        let on_problem = problem_rect.as_position();
+        let on_folder = folder_rect.as_position();
+        helper.handle_event(mouse(MouseEventKind::Moved, on_problem));
+        helper.header_card.as_mut().unwrap().opens_at = Instant::now();
+        let below = draw(&mut helper, &mut terminal);
+        assert!(below.contains(name) && !below.contains(path), "{below}");
+        let card = helper.header_card.as_ref().unwrap().area;
+        assert_eq!(card.y, card_y);
+        assert_eq!(
+            terminal.backend().buffer()[(card.x + 1, header_rule_y)].fg,
+            theme::accent()
+        );
+        // Move straight down inside the card's x range from the problem row.
+        let down_x = card.x + (card.width / 2);
+        for y in (problem_rect.y + 1)..=card.y + 1 {
+            helper.handle_event(mouse(MouseEventKind::Moved, Position::new(down_x, y)));
+            assert!(
+                helper.header_card.as_ref().map(|c| c.item) == Some(HeaderItem::Problem),
+                "compact={compact}: kept problem card at ({down_x}, {y})"
+            );
+        }
+        let copy_pos = Position::new(down_x, card.y + 1);
+        helper.handle_event(mouse(MouseEventKind::Down(MouseButton::Left), copy_pos));
+        helper.handle_event(mouse(MouseEventKind::Up(MouseButton::Left), copy_pos));
+        assert!(helper.header_card.as_ref().unwrap().copied);
+        assert_eq!(console_text(&helper), "copied the problem name");
+
+        // In full mode, resting on the overlapped folder row still switches
+        // once the dwell passes, and moving back to Problem switches at once.
+        if !compact {
+            let overlap_x = folder_rect.right().saturating_sub(2);
+            assert!(overlap_x >= card.x && overlap_x < card.right());
+            helper.handle_event(mouse(
+                MouseEventKind::Moved,
+                Position::new(overlap_x, folder_rect.y),
+            ));
+            assert_eq!(
+                helper.header_card.as_ref().unwrap().item,
+                HeaderItem::Problem,
+                "crossing does not swap immediately"
+            );
+            helper
+                .header_card
+                .as_mut()
+                .unwrap()
+                .pending
+                .as_mut()
+                .unwrap()
+                .1 = Instant::now();
+            assert_eq!(helper.frame_interval(Instant::now()), Some(Duration::ZERO));
+            let below = draw(&mut helper, &mut terminal);
+            assert!(below.contains(path) && !below.contains(name), "{below}");
+
+            // Moving up to Problem switches immediately.
+            helper.handle_event(mouse(MouseEventKind::Moved, on_problem));
+            let below = draw(&mut helper, &mut terminal);
+            assert!(below.contains(name) && !below.contains(path), "{below}");
+        }
+
+        // Open Folder card directly (clicking works even without hover delay)
+        // and move straight down from the folder path across the rule.
+        helper.handle_event(mouse(MouseEventKind::Down(MouseButton::Left), on_folder));
+        helper.handle_event(mouse(MouseEventKind::Up(MouseButton::Left), on_folder));
+        let below = draw(&mut helper, &mut terminal);
+        assert!(below.contains(path) && !below.contains(name), "{below}");
+        let fcard = helper.header_card.as_ref().unwrap().area;
+        assert_eq!(fcard.y, card_y);
+        let folder_down_x = fcard.x + 2;
+        for y in (folder_rect.y + 1)..=fcard.y {
+            helper.handle_event(mouse(
+                MouseEventKind::Moved,
+                Position::new(folder_down_x, y),
+            ));
+            assert_eq!(
+                helper.header_card.as_ref().map(|c| c.item),
+                Some(HeaderItem::Folder),
+                "compact={compact}: kept folder card at ({folder_down_x}, {y})"
+            );
+        }
+        let copy_folder = Position::new(folder_down_x, fcard.y + 1);
+        helper.handle_event(mouse(MouseEventKind::Down(MouseButton::Left), copy_folder));
+        helper.handle_event(mouse(MouseEventKind::Up(MouseButton::Left), copy_folder));
+        assert_eq!(console_text(&helper), "copied the folder path");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn both_layouts_toggle_live_and_handle_too_small() {
+    let root = temp_root("both_toggle");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems").join("round912");
+    std::fs::create_dir_all(&work).unwrap();
+    let min_w = crate::components::splash::MIN_WIDTH;
+
+    // 1. Live toggle updates header_area, header_text, submissions_area,
+    //    text_regions, and footer buttons on the very next frame.
+    let mut helper = judged_helper(work.clone(), &fs_ops);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    assert_eq!(helper.header_area.height, 4);
+    assert_eq!(helper.submissions_area.bottom(), 22);
+    assert_eq!(
+        helper
+            .header_text
+            .iter()
+            .find(|(i, _)| *i == HeaderItem::Folder)
+            .unwrap()
+            .1
+            .y,
+        3
+    );
+
+    helper.handle_event(key(KeyCode::Char('c')));
+    for _ in 0..3 {
+        helper.handle_event(key(KeyCode::Tab));
+    }
+    // Check config sheet fields fit at 80x24 and each layout's minimum.
+    for (compact, height) in [(false, 22), (false, 24), (true, 20), (true, 24)] {
+        helper.config_menu.compact = compact;
+        let mut t = Terminal::new(TestBackend::new(
+            if height == 24 { 80 } else { min_w },
+            height,
+        ))
+        .unwrap();
+        t.draw(|f| helper.draw(f)).unwrap();
+        let screen = screen_text(&t);
+        for field in [
+            "language",
+            "compile flags",
+            "add a flag",
+            "theme",
+            "compact",
+            "editor",
+            "opens problems with",
+            "submits as Codeforces language",
+        ] {
+            assert!(
+                screen.contains(field),
+                "compact={compact} h={height} missing {field:?}:\n{screen}"
+            );
+        }
+        let body_rows = (height - 1) - (view::frame_layout(compact).header_rows(1) + 1) - 4;
+        assert!(body_rows >= 12, "compact={compact} h={height}: {body_rows}");
+    }
+
+    // Live toggle inside config sheet: full -> compact -> full.
+    helper.config_menu.compact = false;
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    assert_eq!(helper.header_area.height, 4);
+    helper.handle_event(key(KeyCode::Right));
+    assert!(helper.config_menu.compact);
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    assert_eq!(helper.header_area.height, 2);
+    assert_eq!(helper.submissions_area.bottom(), 23);
+    assert_eq!(
+        helper
+            .header_text
+            .iter()
+            .find(|(i, _)| *i == HeaderItem::Folder)
+            .unwrap()
+            .1
+            .y,
+        1
+    );
+    assert!(
+        helper
+            .text_regions
+            .iter()
+            .any(|r| r.y == 1 && r.height == 1)
+    );
+    helper.handle_event(key(KeyCode::Left));
+    assert!(!helper.config_menu.compact);
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    assert_eq!(helper.header_area.height, 4);
+    assert_eq!(helper.submissions_area.bottom(), 22);
+    helper.handle_event(key(KeyCode::Esc));
+
+    // 2. Too-small screen names the right minimum just below each layout's floor.
+    for compact in [false, true] {
+        helper.config_menu.compact = compact;
+        let min_h = view::frame_layout(compact).min_height();
+        let expected = format!("zch needs {min_w} × {min_h}");
+        for (w, h) in [(min_w, min_h - 1), (min_w - 1, min_h)] {
+            let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+            t.draw(|f| helper.draw(f)).unwrap();
+            let screen = screen_text(&t);
+            assert!(screen.contains("terminal too small"), "{screen}");
+            assert!(screen.contains(&expected), "{expected} missing:\n{screen}");
+            assert!(screen.contains("q quits"), "{screen}");
+            assert_eq!(helper.header_area, Rect::default());
+            assert!(helper.header_text.is_empty());
+            assert_eq!(helper.submissions_area, Rect::default());
+        }
+    }
+
+    // 3. Turning compact off in the sheet on 48x20 (fits compact, too small for
+    //    full) must not trap the user: the minimum is named, arrows switch back,
+    //    and Esc still saves and closes.
+    assert!(fs_ops.save_config(&UserConfig {
+        compact: true,
+        ..Default::default()
+    }));
+    let mut helper = judged_helper(work, &fs_ops);
+    let mut t = Terminal::new(TestBackend::new(min_w, 20)).unwrap();
+    helper.handle_event(key(KeyCode::Char('c')));
+    for _ in 0..3 {
+        helper.handle_event(key(KeyCode::Tab));
+    }
+    t.draw(|f| helper.draw(f)).unwrap();
+    assert!(screen_text(&t).contains("Config"));
+
+    helper.handle_event(key(KeyCode::Right));
+    assert!(!helper.config_menu.compact);
+    t.draw(|f| helper.draw(f)).unwrap();
+    let small = screen_text(&t);
+    assert!(small.contains("terminal too small"), "{small}");
+    assert!(
+        small.contains(&format!("zch needs {min_w} × 22")),
+        "{small}"
+    );
+    assert!(small.contains("←→ switches · Esc closes"), "{small}");
+    assert!(helper.header_text.is_empty());
+    assert_eq!(helper.header_area, Rect::default());
+    assert_eq!(helper.submissions_area, Rect::default());
+
+    // Clicking invisible sheet coordinates on the too-small screen does nothing.
+    helper.handle_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        Position::new(10, 10),
+    ));
+    assert_eq!(helper.input_mode, InputMode::Config);
+
+    // Arrow key turns compact back on and restores the sheet immediately.
+    helper.handle_event(key(KeyCode::Left));
+    assert!(helper.config_menu.compact);
+    t.draw(|f| helper.draw(f)).unwrap();
+    assert!(screen_text(&t).contains("Config"));
+
+    // Turning compact off again and pressing Esc closes and saves cleanly.
+    helper.handle_event(key(KeyCode::Right));
+    t.draw(|f| helper.draw(f)).unwrap();
+    assert!(screen_text(&t).contains("terminal too small"));
+    helper.handle_event(key(KeyCode::Esc));
+    assert_eq!(helper.input_mode, InputMode::Normal);
+    assert!(!fs_ops.load_config().0.compact);
+    t.draw(|f| helper.draw(f)).unwrap();
+    assert!(screen_text(&t).contains("q quits"));
 
     let _ = std::fs::remove_dir_all(&root);
 }

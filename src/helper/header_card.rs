@@ -39,6 +39,9 @@ pub(super) struct HeaderCard {
     pub(super) copied: bool,
     /// Where it was drawn last frame.
     pub(super) area: Rect,
+    /// Another header item the pointer is passing over on the way from this
+    /// item down to its card; resting there still switches to it.
+    pub(super) pending: Option<(HeaderItem, Instant)>,
 }
 
 impl HeaderCard {
@@ -50,10 +53,12 @@ impl HeaderCard {
         now.saturating_duration_since(self.moved_at) >= CLOSE_AFTER
     }
 
-    /// How soon it changes by itself: opening, or closing.
+    /// How soon it changes by itself: opening, switching, or closing.
     pub(super) fn wakes_in(&self, now: Instant) -> Duration {
         let at = if self.open(now) && !self.area.is_empty() {
-            self.moved_at + CLOSE_AFTER
+            let close = self.moved_at + CLOSE_AFTER;
+            self.pending
+                .map_or(close, |(_, opens_at)| close.min(opens_at))
         } else {
             // Due, or not on screen yet.
             self.opens_at
@@ -61,15 +66,25 @@ impl HeaderCard {
         at.saturating_duration_since(now)
     }
 
-    /// Whether the pointer is on the card, or on the header's bottom edge on
-    /// its way there.
-    fn reached_by(&self, position: Position, header: Rect) -> bool {
-        let reach = Rect {
-            y: header.bottom().saturating_sub(1),
-            height: self.area.height + 1,
-            ..self.area
+    /// Whether the pointer is on the card, or between the item's row and the
+    /// card on its way there.
+    fn reached_by(&self, position: Position, anchor: Rect) -> bool {
+        if self.area.is_empty() {
+            return false;
+        }
+        if position.y >= self.area.y {
+            return self.area.contains(position);
+        }
+        let top = anchor.y.min(self.area.y);
+        let left = self.area.x.min(anchor.x);
+        let right = self.area.right().max(anchor.right());
+        let bridge = Rect {
+            x: left,
+            y: top,
+            width: right.saturating_sub(left),
+            height: self.area.y.saturating_sub(top),
         };
-        !self.area.is_empty() && reach.contains(position)
+        bridge.contains(position)
     }
 }
 
@@ -83,17 +98,51 @@ impl Helper {
         }
         let now = Instant::now();
         let position = Position::new(mouse.column, mouse.row);
+        let anchor_of = |item| {
+            self.header_text
+                .iter()
+                .find(|(i, _)| *i == item)
+                .map(|(_, area)| *area)
+        };
         let item = self
             .header_text
             .iter()
             .find(|(_, area)| area.contains(position))
             .map(|(item, _)| *item);
-        let open = self.header_card.as_ref().is_some_and(|card| card.open(now));
-        let on_card = self
-            .header_card
-            .as_ref()
-            .is_some_and(|card| open && card.reached_by(position, self.header_area));
+        let open_card = self.header_card.as_ref().filter(|card| card.open(now));
+        let open = open_card.is_some();
+        let on_card = open_card.is_some_and(|card| {
+            let anchor = anchor_of(card.item).unwrap_or(Rect {
+                x: card.area.x,
+                y: self.header_area.bottom().saturating_sub(1),
+                width: card.area.width,
+                height: 1,
+            });
+            card.reached_by(position, anchor)
+        });
+        let on_card_body = open_card.is_some_and(|card| card.area.contains(position));
+        // In the full layout, moving straight down from the problem to its
+        // card crosses the folder row. Wait before switching so passing over
+        // the folder row neither closes nor swaps the card.
+        let crossing = open_card.is_some_and(|card| {
+            on_card
+                && item.is_some_and(|other| other != card.item)
+                && anchor_of(card.item)
+                    .is_some_and(|anchor| position.y > anchor.y && position.y < card.area.y)
+        });
         match (mouse.kind, item) {
+            (MouseEventKind::Moved, Some(item)) if crossing => {
+                if let Some(card) = &mut self.header_card {
+                    card.pointer = position;
+                    card.moved_at = now;
+                    let at = match card.pending {
+                        Some((queued, opens_at)) if queued == item => opens_at,
+                        _ => now + OPEN_AFTER,
+                    };
+                    card.pending = Some((item, at));
+                }
+                false
+            }
             (MouseEventKind::Moved, Some(item)) => {
                 // From one to the other there is nothing more to wait for.
                 self.show_header_card(item, position, if open { now } else { now + OPEN_AFTER });
@@ -107,15 +156,16 @@ impl Helper {
                 if let Some(card) = &mut self.header_card {
                     card.pointer = position;
                     card.moved_at = now;
+                    card.pending = None;
                 }
                 false
             }
-            (MouseEventKind::Down(MouseButton::Left), None) if on_card => {
+            (MouseEventKind::Down(MouseButton::Left), None) if on_card_body => {
                 self.copy_header_item();
                 true
             }
             // The button coming back up after either press.
-            (MouseEventKind::Up(_), _) if on_card || item.is_some() => false,
+            (MouseEventKind::Up(_), _) if on_card_body || item.is_some() => false,
             _ => {
                 self.header_card = None;
                 false
@@ -131,6 +181,7 @@ impl Helper {
                 card.pointer = pointer;
                 card.moved_at = now;
                 card.opens_at = card.opens_at.min(opens_at);
+                card.pending = None;
             }
             card => {
                 *card = Some(HeaderCard {
@@ -140,6 +191,7 @@ impl Helper {
                     pointer,
                     copied: false,
                     area: Rect::default(),
+                    pending: None,
                 });
             }
         }
@@ -180,6 +232,23 @@ impl Helper {
     /// right. It wears the sheets' card colour, under the header's own rule in
     /// the accent.
     pub(super) fn draw_header_card(&mut self, frame: &mut Frame, now: Instant) {
+        if let Some((next, at)) = self.header_card.as_ref().and_then(|card| card.pending)
+            && now >= at
+        {
+            let pointer = self
+                .header_card
+                .as_ref()
+                .map_or(Position::default(), |card| card.pointer);
+            self.header_card = Some(HeaderCard {
+                item: next,
+                opens_at: now,
+                moved_at: now,
+                pointer,
+                copied: false,
+                area: Rect::default(),
+                pending: None,
+            });
+        }
         if self
             .header_card
             .as_ref()

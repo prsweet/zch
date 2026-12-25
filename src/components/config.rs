@@ -210,6 +210,20 @@ impl ConfigMenu {
         self.compact = self.base.compact;
     }
 
+    /// Whether the compact layout field currently owns keyboard arrows.
+    pub fn on_compact_field(&self) -> bool {
+        self.active_field == COMPACT_FIELD && !self.confirming
+    }
+
+    /// Forget last frame's mouse areas (for example while the terminal is too
+    /// small to draw the sheet).
+    pub fn clear_clicks(&mut self) {
+        self.clicks.clear();
+        self.flags_area = Rect::default();
+        self.flags_scrollbar_area = Rect::default();
+        self.flags_scroll_drag = None;
+    }
+
     fn switch_language(&mut self, language: Language) {
         if language == self.language {
             return;
