@@ -3249,10 +3249,15 @@ fn both_layouts_stack_header_body_footer_and_rules() {
                 assert_eq!(row_text(&terminal, console_y - 1).trim(), "", "{screen}");
                 assert_eq!(buf[(0, console_y - 1)].bg, theme::bg());
             }
-            // Footer rule touches the submissions title row, with a blank row above it.
+            // Footer rule touches the submissions title row, and the cases
+            // run right up to its row, which reads as the gap.
             assert_eq!(buf[(0, subs.y - 1)].symbol(), "▁", "{screen}");
             assert_eq!(buf[(0, subs.y - 1)].fg, theme::border());
-            assert_eq!(row_text(&terminal, subs.y - 2).trim(), "", "{screen}");
+            assert_eq!(
+                body_top as usize + helper.tc_list.available_height,
+                (subs.y - 1) as usize,
+                "{screen}"
+            );
 
             // Clicking a footer button where it is drawn works in both layouts.
             if width >= 120 {
@@ -3276,7 +3281,11 @@ fn both_layouts_stack_header_body_footer_and_rules() {
         let buf = terminal.backend().buffer();
         assert_eq!(helper.submissions_area.height, 0);
         assert_eq!(buf[(0, 22)].symbol(), "▁");
-        assert_eq!(row_text(&terminal, 21).trim(), "");
+        // The cases run right up to the rule's row, in the layout in force
+        // (the config sheet closed above may have put the saved one back).
+        let shown = view::frame_layout(helper.config_menu.compact);
+        let top = shown.header_rows(1) as usize + 2;
+        assert_eq!(top + helper.tc_list.available_height, 22);
     }
 
     // Compare body case geometry side by side at 80x24: only header/footer differ.
@@ -3672,7 +3681,7 @@ fn both_layouts_toggle_live_and_handle_too_small() {
         }
     }
 
-    // 3. Turning compact off in the sheet on 48x20 (fits compact, too small for
+    // 3. Turning compact off in the sheet at compact's minimum (too small for
     //    full) must not trap the user: the minimum is named, arrows switch back,
     //    and Esc still saves and closes.
     assert!(fs_ops.save_config(&UserConfig {
@@ -3680,7 +3689,7 @@ fn both_layouts_toggle_live_and_handle_too_small() {
         ..Default::default()
     }));
     let mut helper = judged_helper(work, &fs_ops);
-    let mut t = Terminal::new(TestBackend::new(min_w, 20)).unwrap();
+    let mut t = Terminal::new(TestBackend::new(min_w, view::COMPACT.min_height())).unwrap();
     helper.handle_event(key(KeyCode::Char('c')));
     for _ in 0..3 {
         helper.handle_event(key(KeyCode::Tab));
@@ -3694,7 +3703,7 @@ fn both_layouts_toggle_live_and_handle_too_small() {
     let small = screen_text(&t);
     assert!(small.contains("terminal too small"), "{small}");
     assert!(
-        small.contains(&format!("zch needs {min_w} × 22")),
+        small.contains(&format!("zch needs {min_w} × {}", view::FULL.min_height())),
         "{small}"
     );
     assert!(small.contains("←→ switches · Esc closes"), "{small}");
@@ -3724,6 +3733,160 @@ fn both_layouts_toggle_live_and_handle_too_small() {
     assert!(!fs_ops.load_config().0.compact);
     t.draw(|f| helper.draw(f)).unwrap();
     assert!(screen_text(&t).contains("q quits"));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Below the cases there is one quiet row before the footer: the rule's own
+/// row. The last row of a case sits right on it, mid-case and at the end of
+/// the list, in both layouts, like the one quiet row above the cases.
+/// `ZCH_DUMP=1 cargo test one_blank_row -- --nocapture` prints each screen.
+#[test]
+fn one_blank_row_between_the_cases_and_the_footer_rule() {
+    use crate::components::{icons, ui};
+
+    let root = temp_root("footer_gap");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    let lines = |tag: &str, count: usize| {
+        (0..count)
+            .map(|i| format!("{tag}-{i:03}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let (width, height) = (60, 24);
+
+    for compact in [false, true] {
+        let layout = view::frame_layout(compact);
+        let mut helper = Helper::new(work.clone(), &fs_ops);
+        helper.config_menu.compact = compact;
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let rule_y = layout.header_rows(1);
+        let body_top = rule_y + 2;
+
+        // Draws, then checks the footer gap: the row right above the footer
+        // rule is the case's own last row (its rail), the one under the
+        // progress rule is blank. Gives back the row above the footer rule.
+        let draw =
+            |helper: &mut Helper, terminal: &mut Terminal<TestBackend>, what: &str| -> String {
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                if std::env::var("ZCH_DUMP").is_ok() {
+                    let name = if compact { "compact" } else { "full" };
+                    println!("── {name}: {what} ──");
+                }
+                dump_screen(terminal);
+                let screen = screen_text(terminal);
+                let buf = terminal.backend().buffer();
+                let footer_rule = (body_top..height - 1)
+                    .rev()
+                    .find(|y| buf[(0, *y)].symbol() == "▁")
+                    .expect("the footer rule");
+                assert_eq!(footer_rule, height - 2, "{what}: no submissions\n{screen}");
+                assert_eq!(
+                    body_top as usize + helper.tc_list.available_height,
+                    footer_rule as usize,
+                    "{what}: the body ends on the rule's row\n{screen}"
+                );
+                assert_eq!(
+                    buf[(ui::GUTTER, footer_rule - 1)].symbol(),
+                    icons::RAIL,
+                    "{what}: the case runs right up to the footer rule\n{screen}"
+                );
+                assert_eq!(
+                    row_text(terminal, rule_y + 1).trim(),
+                    "",
+                    "{what}\n{screen}"
+                );
+                row_text(terminal, footer_rule - 1)
+            };
+
+        // One case taller than the screen, scrolled to its middle.
+        let mut tall = TestCase::new(&lines("in", 40), "ok");
+        tall.set_result(CaseVerdict::WA { ms: 1 }, lines("got", 40));
+        helper.tc_list.testcases = vec![tall];
+        helper.tc_list.scroll_row = helper.tc_list.testcases[0].row_height() / 2;
+        let row = draw(
+            &mut helper,
+            &mut terminal,
+            "tall case, scrolled to its middle",
+        );
+        assert!(row.contains("got-") || row.contains("in-"), "{row}");
+
+        // The same case at the end of the list: its floor is the last row,
+        // and the wheel stops right there.
+        helper.tc_list.scroll_row = usize::MAX;
+        let row = draw(&mut helper, &mut terminal, "tall case, at the end");
+        assert!(row.contains('▝'), "the output box's floor: {row}");
+        let end = helper.tc_list.scroll_row;
+        let card = helper.tc_list.testcases[0].card_height();
+        assert_eq!(end, card - helper.tc_list.available_height);
+        helper.tc_list.scroll_row = 0;
+        let wheel = MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: 10,
+            row: body_top + 2,
+            modifiers: KeyModifiers::NONE,
+        };
+        for _ in 0..card + 5 {
+            helper.tc_list.handle_mouse(&wheel);
+        }
+        assert_eq!(helper.tc_list.scroll_row, end, "the wheel stops at the end");
+        draw(&mut helper, &mut terminal, "tall case, wheeled to the end");
+
+        // One case whose card is exactly the body: no scrollbar, no scroll.
+        let body = helper.tc_list.available_height;
+        let fits = TestCase::new(&lines("in", body - 9), "ok");
+        assert_eq!(fits.card_height(), body);
+        helper.tc_list.testcases = vec![fits];
+        helper.tc_list.scroll_row = usize::MAX;
+        let row = draw(&mut helper, &mut terminal, "one case as tall as the body");
+        assert!(row.contains('▝'), "{row}");
+        assert_eq!(helper.tc_list.scroll_row, 0);
+        let scrollbar = terminal.backend().buffer()[(width - 1, body_top)].symbol();
+        assert_ne!(scrollbar, "▐", "nothing to scroll");
+
+        // Collapsed cases at the end of the list: the last header sits on the
+        // rule, and the gap between cases stays.
+        helper.tc_list.testcases = (0..30)
+            .map(|i| {
+                let mut tc = TestCase::new(&i.to_string(), "");
+                tc.collapsed = true;
+                tc
+            })
+            .collect();
+        helper.tc_list.scroll_row = usize::MAX;
+        let row = draw(&mut helper, &mut terminal, "collapsed cases, at the end");
+        assert!(row.contains("30"), "the last case's header: {row}");
+        let buf = terminal.backend().buffer();
+        assert_eq!(
+            buf[(ui::GUTTER, height - 4)].symbol(),
+            " ",
+            "gap between cases"
+        );
+        assert_eq!(buf[(ui::GUTTER, height - 5)].symbol(), icons::RAIL);
+
+        // A tall case being edited, last or in the middle, fills the body
+        // exactly: from the quiet row to the footer rule.
+        for active in [2, 1] {
+            // A fresh list: the wheel above left it scrolled by hand.
+            helper.tc_list = crate::components::tc_list::TestCaseList::new();
+            helper.tc_list.testcases = (0..3)
+                .map(|i| TestCase::new(&lines("in", 40), &i.to_string()))
+                .collect();
+            helper.tc_list.active_area = active;
+            helper.input_mode = InputMode::Editing;
+            draw(
+                &mut helper,
+                &mut terminal,
+                &format!("editing case {}", active + 1),
+            );
+            let tc = &helper.tc_list.testcases[active];
+            assert_eq!(tc.card_height(), helper.tc_list.available_height);
+            assert_eq!(tc.area.rect.y, body_top, "{active}");
+            helper.input_mode = InputMode::Normal;
+        }
+    }
 
     let _ = std::fs::remove_dir_all(&root);
 }

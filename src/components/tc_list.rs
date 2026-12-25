@@ -60,8 +60,14 @@ impl TestCaseList {
         }
     }
 
+    /// Every case and the gaps between them; the last case's gap is not
+    /// part of the list, so its card ends right on the list's last row.
     fn total_rows(&self) -> usize {
-        self.testcases.iter().map(|tc| tc.row_height()).sum()
+        let stacked: usize = self.testcases.iter().map(|tc| tc.row_height()).sum();
+        match self.testcases.last() {
+            Some(last) => stacked - (last.row_height() - last.card_height()),
+            None => 0,
+        }
     }
 
     pub fn clear(&mut self) {
@@ -115,7 +121,9 @@ impl TestCaseList {
         }
         let active_area = self.active_area.min(self.testcases.len() - 1);
         let active_top = self.row_offset_of(active_area);
-        let active_bottom = active_top + self.testcases[active_area].row_height();
+        // The card, not the gap after it: a case scrolled into view from
+        // above ends on the list's last row, like the last case does.
+        let active_bottom = active_top + self.testcases[active_area].card_height();
 
         if active_top < self.scroll_row {
             self.scroll_row = active_top;

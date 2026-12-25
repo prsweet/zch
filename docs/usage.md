@@ -26,8 +26,8 @@ The bottom line of the screen has a button for each action, and `Ctrl-H` or a cl
 
 zch has two layouts; the cases keep the same spacing in both.
 
-- **Full** (default) — the app bar (`zch`, the version and the problem) sits on one row, the folder path sits on its own row below, and there is a blank row under the submissions when any are shown. Pressing `d` turns the folder row into the directory console. Needs at least `48 × 22`.
-- **Compact** — a slim one-line header puts `zch`, the folder path and the problem on the same row (the version is on the `n` sheet), and the blank row under the submissions is dropped. Parent folders give way first so the current folder stays visible, then the end of the problem name; only a folder name wider than half the row is cut. Pressing `d` takes over the header row. Needs at least `48 × 20`.
+- **Full** (default) — the app bar (`zch`, the version and the problem) sits on one row, the folder path sits on its own row below, and there is a blank row under the submissions when any are shown. Pressing `d` turns the folder row into the directory console. Needs at least `48 × 21`.
+- **Compact** — a slim one-line header puts `zch`, the folder path and the problem on the same row (the version is on the `n` sheet), and the blank row under the submissions is dropped. Parent folders give way first so the current folder stays visible, then the end of the problem name; only a folder name wider than half the row is cut. Pressing `d` takes over the header row. Needs at least `48 × 19`.
 
 Turn **Compact** on or off in the config sheet (`c`); it previews live.
 

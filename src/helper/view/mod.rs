@@ -11,7 +11,6 @@
 //! ▎ 02 ▾ wrong answer                                           9 ms · 3.0 MB
 //!     in 5
 //!    exp 10                          │ got 0
-//!
 //! ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
 //!   Submissions                                            1 judging · 0 done
 //!   ⠹ E_Prime_Destruction   running on test 4                          12 s
@@ -71,7 +70,9 @@ use crate::components::{
 /// The row above the header's content. The one below it holds the rule too.
 /// Both are an eighth short of a full row.
 const HEADER_PAD: u16 = 1;
-/// Blank rows between the body and the rules above and below it.
+/// Blank rows between the progress rule and the body. Below the body there
+/// is none: the footer rule sits at the bottom of its own row, so that row
+/// already reads as the gap.
 const BODY_GAP: u16 = 1;
 
 /// The numbers that differ between the full and compact frame layouts.
@@ -107,9 +108,9 @@ impl FrameLayout {
         HEADER_PAD + self.app_bar_rows + path_rows
     }
 
-    /// The header, rule and gap above the body; gap, rule and console below it.
+    /// The header, rule and gap above the body; rule and console below it.
     const fn chrome_rows(self) -> u16 {
-        self.header_rows(1) + BODY_GAP * 2 + 3
+        self.header_rows(1) + BODY_GAP + 3
     }
 
     /// The smallest terminal height this layout draws without clipping.
@@ -151,11 +152,11 @@ fn regions(area: Rect, layout: FrameLayout, path_rows: u16, submission_rows: u16
     // the rule, one row each, and `layout.footer_pad` above the console.
     // Keep at least a few body rows: submission rows give way first, the
     // title stays while any row does.
-    // Taken besides them: 4 body rows, the quiet row, the rule, the title
-    // row and the footer pad.
+    // Taken besides them: 4 body rows, the rule, the title row and the
+    // footer pad.
     let room = console
         .y
-        .saturating_sub(body_top + 4 + BODY_GAP + 1 + 1 + layout.footer_pad);
+        .saturating_sub(body_top + 4 + 1 + 1 + layout.footer_pad);
     let submission_rows = submission_rows.min(room);
     let (submissions, footer_rule) = if submission_rows > 0 {
         let block = submission_rows + 1;
@@ -168,7 +169,8 @@ fn regions(area: Rect, layout: FrameLayout, path_rows: u16, submission_rows: u16
         x: area.x + ui::GUTTER,
         y: body_top,
         width: area.width.saturating_sub(ui::GUTTER * 2),
-        height: footer_rule.y.saturating_sub(body_top + BODY_GAP),
+        // Right up to the footer rule's row, which reads as the gap.
+        height: footer_rule.y.saturating_sub(body_top),
     };
     Regions {
         header,
@@ -449,7 +451,11 @@ mod tests {
             r.footer_rule.y, 28,
             "no submissions: the rule sits right on the console"
         );
-        assert_eq!(r.body.bottom(), 27, "one quiet row above the footer rule");
+        assert_eq!(
+            r.body.bottom(),
+            r.footer_rule.y,
+            "the body runs right up to the footer rule's row"
+        );
 
         let r = regions(area, FULL, 1, 2);
         assert_eq!(
@@ -470,7 +476,11 @@ mod tests {
             r.footer_rule.y, 28,
             "no submissions: the rule sits right on the console"
         );
-        assert_eq!(r.body.bottom(), 27, "one quiet row above the footer rule");
+        assert_eq!(
+            r.body.bottom(),
+            r.footer_rule.y,
+            "the body runs right up to the footer rule's row"
+        );
 
         let r = regions(area, COMPACT, 1, 2);
         assert_eq!(
@@ -488,7 +498,11 @@ mod tests {
         assert_eq!(full.header.height, 4, "top pad, app bar, gap, folder");
         assert_eq!(full.rule.y, 4, "the rule is in the padding below it");
         assert_eq!(full.body.y, 6, "a blank row above the cases");
-        assert_eq!(full.body.bottom() + 1, full.footer_rule.y, "and one below");
+        assert_eq!(
+            full.body.bottom(),
+            full.footer_rule.y,
+            "and the rule's own row below"
+        );
         assert_eq!(full.footer_rule.bottom(), full.submissions.y);
         assert_eq!(full.submissions.bottom() + 1, full.console.y);
 
@@ -497,9 +511,9 @@ mod tests {
         assert_eq!(compact.rule.y, 2, "the rule is in the padding below it");
         assert_eq!(compact.body.y, 4, "a blank row above the cases");
         assert_eq!(
-            compact.body.bottom() + 1,
+            compact.body.bottom(),
             compact.footer_rule.y,
-            "and one below"
+            "and the rule's own row below"
         );
         assert_eq!(compact.footer_rule.bottom(), compact.submissions.y);
         assert_eq!(compact.submissions.bottom(), compact.console.y);
@@ -516,7 +530,7 @@ mod tests {
             let r = regions(Rect::new(0, 0, 100, 30), layout, 1, 4);
             assert_eq!(r.submissions.height, 5, "a title and four rows");
 
-            let height = 16 + layout.app_bar_rows + layout.footer_pad;
+            let height = 15 + layout.app_bar_rows + layout.footer_pad;
             let tight = regions(Rect::new(0, 0, 100, height), layout, 2, 4);
             assert!(tight.body.height >= 4, "{layout:?}: {tight:?}");
             assert!(tight.submissions.height < 5, "{layout:?}: {tight:?}");
@@ -529,8 +543,8 @@ mod tests {
 
     #[test]
     fn the_minimum_is_what_the_splash_needs() {
-        assert_eq!(FULL.min_height(), 22);
-        assert_eq!(COMPACT.min_height(), 20);
+        assert_eq!(FULL.min_height(), 21);
+        assert_eq!(COMPACT.min_height(), 19);
         for layout in [FULL, COMPACT] {
             let r = regions(
                 Rect::new(0, 0, MIN_WIDTH, layout.min_height()),
