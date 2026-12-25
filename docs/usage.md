@@ -16,11 +16,20 @@ The bottom line of the screen has a button for each action, and `Ctrl-H` or a cl
 | `s` | submit to Codeforces |
 | `n` | what's new: the changelog, also shown once after an upgrade |
 | `d` | directory console: `cd <path>`, `ls`, `pwd`, `mkdir <path>`, `rm [-r] [-f] <path>` |
-| `c` | config: language, compile flags, theme, editor |
+| `c` | config: language, compile flags, theme, compact, editor |
 | `m` | messages: everything the console said this session |
 | `Esc` | cancel a running test |
 | `Ctrl-H` | keys for the current mode |
 | `q` | quit (asks first while a submission is still being judged) |
+
+## Layouts
+
+zch has two layouts; the cases keep the same spacing in both.
+
+- **Full** (default) — the app bar (`zch`, the version and the problem) sits on one row, the folder path sits on its own row below, and there is a blank row under the submissions when any are shown. Pressing `d` turns the folder row into the directory console. Needs at least `48 × 22`.
+- **Compact** — a slim one-line header puts `zch`, the folder path and the problem on the same row (the version is on the `n` sheet), and the blank row under the submissions is dropped. Parent folders give way first so the current folder stays visible, then the end of the problem name; only a folder name wider than half the row is cut. Pressing `d` takes over the header row. Needs at least `48 × 20`.
+
+Turn **Compact** on or off in the config sheet (`c`); it previews live.
 
 ## Cases
 

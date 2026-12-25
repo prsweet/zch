@@ -21,6 +21,7 @@ Click Competitive Companion on a Codeforces problem and the source file opens in
 - **Codeforces submission** — one key submits through Safari in the background, and the verdict streams back.
 - **Read anything cut short** — double-click a box, error or message that did not fit to open it whole.
 - **Four themes** — prsweet (default), catppuccin, obsidian and daylight (light).
+- **Two layouts** — full (default) puts the app bar and folder path on their own rows with a blank row under the submissions; compact puts them on one header line and drops that blank row. The cases keep the same spacing in both.
 - **C++, Python 3 and Java** — compile flags are explicit tags you set per language; zch adds none of its own.
 
 ## Prerequisites
@@ -121,7 +122,7 @@ And these keys to `~/.config/zed/keymap.json`:
 | `o` | go back to the original samples |
 | `s` | submit to Codeforces |
 | `d` | directory console (`cd`, `ls`, `pwd`, `mkdir`, `rm`) |
-| `c` | config: language, compile flags, theme, editor |
+| `c` | config: language, compile flags, theme, compact, editor |
 | `m` | message history |
 | `n` | what's new: the changelog |
 | `Esc` | cancel a running test |
@@ -134,7 +135,7 @@ The bottom line has a button for each action, and `[help]` (`Ctrl-H`) lists the 
 
 ## Configuration
 
-Press `c` to choose the language, add compile flags (`-O2`, `-std=c++20`, …), pick a theme, or set the editor command. Everything is saved to `~/.zch/config.json`, which also sets the output checker and a time-limit multiplier:
+Press `c` to choose the language, add compile flags (`-O2`, `-std=c++20`, …), pick a theme, switch to the compact layout, or set the editor command. Everything is saved to `~/.zch/config.json`, which also sets the output checker and a time-limit multiplier:
 
 ```json
 {

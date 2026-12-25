@@ -9,13 +9,14 @@
 - A problem you already have in another folder starts from its original samples when you open its file.
 - `zch sync [folder]` finds your cases again after a folder was moved or renamed, and converts cases saved by older versions.
 - `zch send` for the file that is already open keeps unsaved edits and the verdicts on screen, and `zch send r` runs what is on screen.
-- The header is one line: the folder next to `zch`, and the problem on the right. The footer is a row shorter too. The version is on the `n` sheet.
+- Two layouts: full (the default) keeps the app bar and folder path on their own rows with a blank row under the submissions, and compact is switched on with `compact` in the config sheet (`c`), previewed live. The cases keep the same spacing in both.
+- In compact layout, the header is one line: the folder next to `zch`, and the problem on the right. The footer is a row shorter too, with no blank row under the submissions. The version stays in the full header and on the `n` sheet.
 - Rest the pointer on the folder or the problem name in the header to see it in full, and click to copy it.
 - Dialogs rise from the bottom bar over the full width, so the header and, for the short ones, your cases stay in view.
 - Dialogs work with the mouse alone: buttons to answer a question, arrows and fields in the config, `×` to remove a flag. The footer has buttons too, and the keys are in the help (`Ctrl-H`).
-- The header is a little shorter.
+- The header is one row shorter than in 3.2.0: the rule sits in the padding row under the folder, giving the cases one more row (compact drops two more).
 - The lines above and below the cases touch the header and footer, with no gap between.
-- If the config can't be saved, the previewed theme goes back to the saved one.
+- If the config can't be saved, the previewed theme and layout go back to the saved ones.
 - The directory console (`d`) leaves a blank row between the command line and its output.
 - Dialogs use only their own colour, the one of the mode in the footer.
 
