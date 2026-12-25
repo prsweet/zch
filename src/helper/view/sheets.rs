@@ -387,7 +387,7 @@ impl Helper {
             .take(SHOWN)
             .enumerate()
             .map(|(row, target)| {
-                let (icon, color) =
+                let (icon, _) =
                     crate::components::dir_terminal::file_icon(target.is_dir, &target.name);
                 let inside = match (target.is_dir, target.inside) {
                     (false, _) => String::new(),
@@ -411,7 +411,7 @@ impl Helper {
                 .intersection(body);
                 let room = width.saturating_sub(inside.width() + 6);
                 Line::from(vec![
-                    Span::styled(format!("{icon} "), Style::new().fg(color)),
+                    Span::styled(format!("{icon} "), Style::new().fg(theme::muted())),
                     Span::styled(
                         ui::truncate_revealing(&name, room, line, "Path"),
                         Style::new().fg(theme::text()),

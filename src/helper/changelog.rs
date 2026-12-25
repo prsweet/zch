@@ -201,7 +201,7 @@ impl Helper {
                         for (part, code) in unit {
                             spans.push(Span::styled(
                                 part.clone(),
-                                Style::new().fg(if *code { theme::command() } else { body }),
+                                Style::new().fg(if *code { theme::accent() } else { body }),
                             ));
                         }
                     }
