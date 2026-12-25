@@ -19,6 +19,7 @@
 - If the config can't be saved, the previewed theme and layout go back to the saved ones.
 - The directory console (`d`) leaves a blank row between the command line and its output.
 - Dialogs use only their own colour, the one of the mode in the footer.
+- Below the cases there is now one blank row before the footer, the same as above them, so each layout needs one row less: `48 × 21` full, `48 × 19` compact.
 
 ## 3.2.0
 

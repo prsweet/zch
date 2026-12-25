@@ -94,12 +94,14 @@ impl TestCase {
         CARD_CHROME_ROWS + self.input_lines() + self.output_rows()
     }
 
-    /// While editing, the active case may not grow taller than the list
-    /// viewport. Pane heights are split from the content itself, never from
-    /// which pane has focus, so pressing Tab does not make Input shrink.
-    /// Both panes scroll internally when they need more rows.
+    /// While editing, the active case's card may not grow taller than the
+    /// list viewport; the gap after it may fall below. Pane heights are split
+    /// from the content itself, never from which pane has focus, so pressing
+    /// Tab does not make Input shrink. Both panes scroll internally when they
+    /// need more rows.
     pub fn fit_to_height(&mut self, viewport: usize) {
-        let budget = viewport.saturating_sub(CARD_CHROME_ROWS).max(1);
+        let card_chrome = CARD_CHROME_ROWS - CARD_GAP as usize;
+        let budget = viewport.saturating_sub(card_chrome).max(1);
         let input_want = self.input_lines_uncapped();
         let output_want = self.output_rows_uncapped();
         let wanted = input_want.saturating_add(output_want);
@@ -132,6 +134,12 @@ impl TestCase {
         } else {
             self.full_height()
         }
+    }
+
+    /// The rows the card itself takes: `row_height` without the gap after
+    /// it. The last case in a list ends here.
+    pub fn card_height(&self) -> usize {
+        self.row_height() - CARD_GAP as usize
     }
 
     pub fn clear_hit_areas(&mut self) {
@@ -232,9 +240,10 @@ mod tests {
         assert!(full > 14);
 
         tc.fit_to_height(14);
-        assert!(
-            tc.row_height() <= 14,
-            "the active case must fit the list viewport"
+        assert_eq!(
+            tc.card_height(),
+            14,
+            "the active card fills the list viewport, the gap may fall below"
         );
         tc.clear_height_caps();
         assert_eq!(tc.row_height(), full);
