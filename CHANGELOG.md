@@ -17,6 +17,7 @@
 - The lines above and below the cases touch the header and footer, with no gap between.
 - If the config can't be saved, the previewed theme goes back to the saved one.
 - The directory console (`d`) leaves a blank row between the command line and its output.
+- Dialogs use only their own colour, the one of the mode in the footer.
 
 ## 3.2.0
 

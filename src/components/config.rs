@@ -63,6 +63,11 @@ const FIELDS: usize = 4;
 const THEME_FIELD: usize = 2;
 const EDITOR_FIELD: usize = 3;
 
+/// The colour the config sheet and its footer badge share.
+fn sheet_tone() -> theme::Rgb {
+    theme::p().warning
+}
+
 impl ConfigMenu {
     pub fn new(config: &UserConfig) -> Self {
         let mut flags_by_language = config.flags_by_language.clone();
@@ -239,11 +244,13 @@ impl ConfigMenu {
         // While it asks about a flag, the answers are the buttons there.
         let esc = if self.confirming { "" } else { "close" };
         self.clicks.clear();
+        let tone = sheet_tone();
+        let focus = theme::paint(tone);
         let body = ui::sheet(
             frame,
             area,
             "Config",
-            theme::p().warning,
+            tone,
             esc,
             12 + FLAG_ROWS as u16,
             opened,
@@ -287,13 +294,13 @@ impl ConfigMenu {
         let mut y = body.y;
         let lang_active = self.active_field == 0;
         if lang_active {
-            rail(frame, y, 1, theme::accent());
+            rail(frame, y, 1, focus);
         }
         self.clicks.push((inner(y), Click::Field(0)));
         frame.render_widget(
             Paragraph::new(Line::from(vec![Span::styled(
                 format!("{:<16}", "language"),
-                label(lang_active, theme::accent()),
+                label(lang_active, focus),
             )])),
             inner(y),
         );
@@ -308,11 +315,7 @@ impl ConfigMenu {
         // Flags: label, list, add row.
         let flags_active = self.active_field == 1;
         let confirming = self.confirming;
-        let flags_color = if confirming {
-            theme::error()
-        } else {
-            theme::accent()
-        };
+        let flags_color = if confirming { theme::error() } else { focus };
         if flags_active {
             rail(frame, y, 2 + list_height as u16, flags_color);
         }
@@ -455,11 +458,7 @@ impl ConfigMenu {
             frame.render_widget(
                 Paragraph::new(Span::styled(
                     format!("{} ", icons::PROMPT),
-                    Style::new().fg(if typing {
-                        theme::accent()
-                    } else {
-                        theme::faint()
-                    }),
+                    Style::new().fg(if typing { focus } else { theme::faint() }),
                 )),
                 Rect {
                     width: 2,
@@ -481,6 +480,8 @@ impl ConfigMenu {
             self.draft.set_block(Block::default());
             self.draft.set_cursor_line_style(Style::new());
             self.draft
+                .set_selection_style(Style::new().fg(theme::text()).bg(ui::hover()));
+            self.draft
                 .set_placeholder_text("add a flag, e.g. -O2 or -std=c++20");
             self.draft
                 .set_placeholder_style(Style::new().fg(theme::faint()));
@@ -491,8 +492,7 @@ impl ConfigMenu {
             });
             frame.render_widget(&self.draft, text_area);
             if typing && !self.draft.is_empty() {
-                let accent = Some(theme::p().accent);
-                ui::button(frame, inner(y), KeyCode::Enter, "Add", accent);
+                ui::button(frame, inner(y), KeyCode::Enter, "Add", Some(tone));
             }
         }
         // A rejected draft says why right under it, where it cannot be
@@ -527,12 +527,12 @@ impl ConfigMenu {
         if y < body.bottom() {
             let theme_active = self.active_field == THEME_FIELD;
             if theme_active {
-                rail(frame, y, 1, theme::accent());
+                rail(frame, y, 1, focus);
             }
             frame.render_widget(
                 Paragraph::new(Span::styled(
                     format!("{:<16}", "theme"),
-                    label(theme_active, theme::accent()),
+                    label(theme_active, focus),
                 )),
                 inner(y),
             );
@@ -576,18 +576,20 @@ impl ConfigMenu {
             self.clicks
                 .push((editor.intersection(body), Click::Field(EDITOR_FIELD)));
             if editor_active {
-                rail(frame, y, 2, theme::accent());
+                rail(frame, y, 2, focus);
             }
             frame.render_widget(
                 Paragraph::new(Span::styled(
                     format!("{:<16}", "editor"),
-                    label(editor_active, theme::accent()),
+                    label(editor_active, focus),
                 )),
                 inner(y),
             );
             self.editor.set_style(Style::new().fg(theme::text()));
             self.editor.set_block(Block::default());
             self.editor.set_cursor_line_style(Style::new());
+            self.editor
+                .set_selection_style(Style::new().fg(theme::text()).bg(ui::hover()));
             self.editor
                 .set_placeholder_text(crate::core::DEFAULT_EDITOR);
             self.editor
@@ -689,7 +691,7 @@ impl ConfigMenu {
                 let style = Style::new().fg(theme::text());
                 if active { style.bold() } else { style }
             } else if ui::hovered(part) {
-                Style::new().fg(theme::accent()).bold()
+                Style::new().fg(theme::paint(sheet_tone())).bold()
             } else {
                 Style::new().fg(theme::faint())
             };
@@ -1372,5 +1374,119 @@ mod tests {
 
         assert!(menu.handle_key(key(KeyCode::Esc)));
         assert_eq!(menu.flags, vec!["-O2"]);
+    }
+
+    #[test]
+    fn the_config_sheet_wears_only_its_own_colour() {
+        const LABELS: [&str; FIELDS] = ["language", "compile flags", "theme", "editor"];
+        const WIDTH: u16 = 80;
+        const HEIGHT: u16 = 30;
+
+        let mut menu = menu_with(&["-O2"]);
+        menu.handle_key(key(KeyCode::Tab));
+        type_text(&mut menu, "-Wall");
+        let shift_left = Event::Key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
+        menu.handle_key(shift_left.clone());
+        menu.handle_key(shift_left.clone());
+        menu.active_field = EDITOR_FIELD;
+        menu.handle_key(shift_left.clone());
+        menu.handle_key(shift_left);
+
+        for theme in ThemeName::ALL {
+            menu.theme = theme;
+            theme::set(theme);
+            let accent = theme::accent();
+            let warning = theme::warning();
+            let selection_bg = ui::hover();
+
+            for (field, label) in LABELS.iter().enumerate() {
+                menu.active_field = field;
+                let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+                terminal
+                    .draw(|frame| menu.draw(frame, frame.area(), 1.0))
+                    .unwrap();
+                let buffer = terminal.backend().buffer();
+
+                let mut saw_swatch = false;
+                let mut saw_add = false;
+                let mut saw_selection = false;
+                let mut found_label = false;
+
+                for y in 0..HEIGHT {
+                    let row: String = (0..WIDTH).map(|x| buffer[(x, y)].symbol()).collect();
+                    if row.contains("Add") {
+                        saw_add = true;
+                    }
+                    if let Some(after_rail) = row.strip_prefix(&format!("  {} ", icons::RAIL))
+                        && after_rail.starts_with(label)
+                    {
+                        found_label = true;
+                        assert_eq!(
+                            buffer[(2, y)].fg,
+                            warning,
+                            "{} field {field} rail",
+                            theme.label()
+                        );
+                        for x in 4..4 + label.len() as u16 {
+                            assert_eq!(
+                                buffer[(x, y)].fg,
+                                warning,
+                                "{} field {field} ({label}) cell ({x}, {y})",
+                                theme.label()
+                            );
+                        }
+                    }
+                    for x in 0..WIDTH {
+                        let cell = &buffer[(x, y)];
+                        if cell.bg == selection_bg {
+                            saw_selection = true;
+                        }
+                        assert_ne!(
+                            cell.bg,
+                            Color::LightBlue,
+                            "{} field {field} ({label}) cell ({x}, {y}) {:?} used default LightBlue selection bg",
+                            theme.label(),
+                            cell.symbol()
+                        );
+                        if cell.symbol() == "●" {
+                            saw_swatch = true;
+                            continue;
+                        }
+                        assert_ne!(
+                            cell.fg,
+                            accent,
+                            "{} field {field} ({label}) cell ({x}, {y}) {:?} used accent fg",
+                            theme.label(),
+                            cell.symbol()
+                        );
+                        assert_ne!(
+                            cell.bg,
+                            accent,
+                            "{} field {field} ({label}) cell ({x}, {y}) {:?} used accent bg",
+                            theme.label(),
+                            cell.symbol()
+                        );
+                    }
+                }
+
+                assert!(
+                    found_label,
+                    "{} field {field} ({label}) not found",
+                    theme.label()
+                );
+                assert!(saw_swatch, "{} swatch dots missing", theme.label());
+                if field == 1 {
+                    assert!(saw_add, "{} [Add] button missing", theme.label());
+                }
+                if field == 1 || field == EDITOR_FIELD {
+                    assert!(
+                        saw_selection,
+                        "{} field {field} ({label}) selection missing",
+                        theme.label()
+                    );
+                }
+            }
+        }
+        theme::set(ThemeName::Prsweet);
     }
 }
