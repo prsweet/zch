@@ -21,6 +21,7 @@
 - The directory console takes `cd ~`, `ls [-a] [folder]`, and names with spaces in quotes or with `\ `, in `rm` too.
 - Dialogs use only their own colour, the one of the mode in the footer.
 - Below the cases there is now one blank row before the footer, the same as above them, so each layout needs one row less: `48 × 21` full, `48 × 19` compact.
+- Codeforces submissions only follow the tab zch opened, catch post-submit errors, CAPTCHAs and shared-problem rows, and stop with the tab left open if no submission appears within about 40 seconds.
 
 ## 3.2.0
 

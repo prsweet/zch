@@ -128,7 +128,12 @@ fn submit(
     let code = fs::read_to_string(&config.file_path)
         .map_err(|e| AppError::Io(format!("cannot read {}: {e}", config.file_path.display())))?;
 
-    let scripts = Scripts::new(&platform, &code, &config.language_id);
+    let file_stem = config
+        .file_path
+        .file_stem()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let scripts = Scripts::new(&platform, &code, &config.language_id, &file_stem);
 
     notify(format!(
         "submitting {} as {}",

@@ -176,6 +176,7 @@ pub(super) fn present_submit_result(raw: &str) -> (Tone, String) {
             for (prefix, word) in [
                 ("INTERRUPTED:", "interrupted"),
                 ("TIMED OUT:", "timed out"),
+                ("NOT FOUND:", "not found on Codeforces"),
                 ("BLOCKED:", "blocked"),
                 ("ERROR:", "failed"),
                 ("UNKNOWN:", "unknown"),
@@ -193,5 +194,24 @@ pub(super) fn present_submit_result(raw: &str) -> (Tone, String) {
             }
             (Tone::Error, lowercase_first(raw))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_submission_that_never_appears_is_reported() {
+        let raw = "NOT FOUND: it may not have been submitted; check My submissions";
+        assert_eq!(submitter::classify(raw), submitter::Outcome::Failed);
+        assert_eq!(
+            present_submit_result(raw),
+            (
+                Tone::Warning,
+                "not found on Codeforces — it may not have been submitted; check My submissions"
+                    .to_string(),
+            )
+        );
     }
 }

@@ -11,7 +11,7 @@ use std::{
 
 use super::{
     outcome::status_for_line,
-    platform::{Platform, tracking},
+    platform::{Platform, host, tracking},
     scripts::Scripts,
 };
 use crate::error::AppError;
@@ -47,12 +47,13 @@ struct ScriptPaths<'a> {
 fn build_applescript(platform: &Platform, paths: &ScriptPaths, tag: &str) -> String {
     // Quotes inside the inline `do JavaScript` string must be escaped for AppleScript.
     let safe_selector = platform.ready_selector.replace('"', "\\\"");
-    let (prefix, results_url, results_mark) = tracking(&platform.submit_url);
+    let (_prefix, results_url, results_mark) = tracking(&platform.submit_url);
+    let cf_host = host(&platform.submit_url);
     APPLESCRIPT_TEMPLATE
         .replace("__APP__", APP_NAME)
         .replace("__SUBMIT_URL__", &platform.submit_url)
         .replace("__TAG__", tag)
-        .replace("__CONTEST_PREFIX__", &prefix)
+        .replace("__CF_HOST__", cf_host)
         .replace("__RESULTS_URL__", &results_url)
         .replace("__RESULTS_MARK__", results_mark)
         .replace("__READY_SELECTOR__", &safe_selector)
@@ -213,10 +214,24 @@ mod tests {
             "verdicts are polled in the background, never by reloading the tab"
         );
         assert!(
-            script.contains("on findSubmitTab(theTab, wantedTag, contestPrefix, resultsMark)"),
+            script.contains("on findSubmitTab(theTab, wantedTag, cfHost)"),
             "tab lookup handler missing"
         );
         assert!(script.contains("#zchtest123"), "unique tab tag missing");
+        assert!(
+            script.contains("window.name"),
+            "window.name identity tracking missing"
+        );
+        assert!(
+            !script.contains("fallback")
+                && !script.contains("contestPrefix")
+                && !script.contains("if u starts with contestPrefix"),
+            "fallback matching any tab of the contest must be gone:\n{script}"
+        );
+        assert!(
+            script.contains("NOT FOUND: it may not have been submitted; check My submissions"),
+            "not-found ending missing"
+        );
         assert!(
             !script.contains("id of"),
             "Safari tabs have no scriptable id — identity lookup must not come back"

@@ -48,9 +48,9 @@ pub(super) fn detect_platform(url: &str) -> Option<Platform> {
 }
 
 /// Where Safari should report verdicts for a submission, plus the URL pieces
-/// used to re-identify the submission's tab on every poll. Safari's scripting
-/// dictionary exposes no tab `id`, so the tab is tagged with a unique URL
-/// fragment and, once navigation drops the fragment, matched by contest URL.
+/// used to open and detect the results page. Safari's scripting dictionary
+/// exposes no tab `id`, so the tab is tagged with a unique URL fragment and
+/// `window.name` instead of falling back to other tabs of the contest.
 pub(super) fn tracking(submit_url: &str) -> (String, String, &'static str) {
     let prefix = submit_url
         .strip_suffix("submit")
@@ -61,6 +61,15 @@ pub(super) fn tracking(submit_url: &str) -> (String, String, &'static str) {
     } else {
         (prefix.clone(), format!("{prefix}my"), "/my")
     }
+}
+
+/// Hostname of a judge URL (e.g. `codeforces.com`), used to restrict
+/// `window.name` reads to tabs on that judge.
+pub(super) fn host(submit_url: &str) -> &str {
+    submit_url
+        .split_once("://")
+        .map(|(_, rest)| rest.split('/').next().unwrap_or(rest))
+        .unwrap_or("codeforces.com")
 }
 
 #[cfg(test)]
