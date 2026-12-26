@@ -18,7 +18,7 @@
 - The lines above and below the cases touch the header and footer, with no gap between.
 - If the config can't be saved, the previewed theme and layout go back to the saved ones.
 - In the directory console (`d`), `ls` and `Tab` open what they find as a list over the cases: click a folder to put its path in the command line. Messages go to the bottom console, and a command that failed stays to be corrected.
-- The directory console takes `cd ~`, `ls [-a] [folder]`, and names with spaces in quotes or with `\ `, in `rm` too.
+- The directory console takes `cd ~`, `ls [-a] [folder]`, and names with spaces in quotes or with `\ `, in `rm` too. `rm` also refuses the folders above your home folder.
 - Dialogs use only their own colour, the one of the mode in the footer.
 - Below the cases there is now one blank row before the footer, the same as above them, so each layout needs one row less: `48 × 21` full, `48 × 19` compact.
 - Codeforces submissions only follow the tab zch opened, catch post-submit errors, CAPTCHAs and shared-problem rows, and stop with the tab left open if no submission appears within about 40 seconds.

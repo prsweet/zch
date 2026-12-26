@@ -409,8 +409,8 @@ impl DirTerminal {
 
     /// `rm [-r] [-f] <path>…`: files go at once; a folder needs `-r` and an
     /// `Enter` to confirm, since nothing here goes to the Trash. A folder
-    /// that holds the current one, and the home folder, are refused. If any
-    /// path is wrong, nothing is removed.
+    /// that holds the current one, the home folder, and any folder above it
+    /// are refused. If any path is wrong, nothing is removed.
     fn remove_command(&mut self, args: &[Word]) -> Result<(), Refusal> {
         let (mut recursive, mut force) = (false, false);
         let mut targets = Vec::new();
@@ -468,6 +468,15 @@ impl DirTerminal {
                     return Err((
                         Tone::Error,
                         format!("refusing to remove {target} — it holds the current folder"),
+                    ));
+                }
+                if home
+                    .as_ref()
+                    .is_some_and(|home| home.starts_with(&canonical))
+                {
+                    return Err((
+                        Tone::Error,
+                        format!("refusing to remove {target} — it holds your home folder"),
                     ));
                 }
             }
@@ -1130,6 +1139,40 @@ mod tests {
             assert_eq!(tone, Tone::Error, "{command}");
             assert!(text.contains("your home folder"), "{command}: {text}");
             assert!(dir.removal().is_none(), "{command}");
+        }
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rm_refuses_the_folders_above_home() {
+        let Some(home) = home_dir().and_then(|home| fs::canonicalize(home).ok()) else {
+            return;
+        };
+        let Some(parent) = home.parent() else {
+            return;
+        };
+        let root = temp_dir("rm_above_home");
+        let file = root.join("note.txt");
+        fs::write(&file, "keep").unwrap();
+        let mut dir = DirTerminal::new(root.canonicalize().unwrap());
+
+        for command in [
+            format!("rm -r \"{}\"", parent.display()),
+            format!("rm -rf \"{}/\"", parent.display()),
+            format!("rm -rf \"{}/..\"", home.display()),
+            format!("rm -r note.txt \"{}\"", parent.display()),
+        ] {
+            run(&mut dir, &command);
+            assert!(dir.removal().is_none(), "{command}");
+            let (tone, text) = dir.take_notice().unwrap();
+            assert_eq!(tone, Tone::Error, "{command}");
+            assert!(
+                text.contains("holds your home folder")
+                    || text.contains("holds the current folder"),
+                "{command}: {text}"
+            );
+            assert!(file.exists(), "{command}");
         }
 
         let _ = fs::remove_dir_all(&root);
