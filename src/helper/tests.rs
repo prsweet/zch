@@ -812,9 +812,8 @@ fn submissions_panel_scrolls_internally() {
     terminal.draw(|f| helper.draw(f)).unwrap();
     let area = helper.submissions_area;
     assert_eq!(
-        area.height as usize,
-        SUBMISSION_VIEWPORT + 1,
-        "a title row, then at most a few submissions"
+        area.height as usize, SUBMISSION_VIEWPORT,
+        "at most a few submissions"
     );
     let wheel = |kind| {
         Event::Mouse(MouseEvent {
@@ -2200,7 +2199,7 @@ fn every_area_is_in_place_at_each_size() {
             dump_screen(&terminal);
             let screen = screen_text(&terminal);
             assert!(!screen.contains("too small"), "{screen}");
-            assert!(screen.contains("Submissions"), "{screen}");
+            assert!(screen.contains("opening Codeforces E"), "{screen}");
             assert!(row_text(&terminal, height - 1).contains("help"), "{screen}");
             assert_eq!(helper.tc_list.testcases[1].row_height(), 11);
 
@@ -3351,8 +3350,7 @@ fn a_press_that_slides_off_its_button_does_nothing() {
     let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
     terminal.draw(|f| helper.draw(f)).unwrap();
 
-    // The hints on the console are buttons too.
-    click(&mut helper, &terminal, "[delete]");
+    helper.handle_event(key(KeyCode::Char('x')));
     assert!(matches!(helper.input_mode, InputMode::DeleteSelect));
     terminal.draw(|f| helper.draw(f)).unwrap();
     click(&mut helper, &terminal, "[confirm ⏎]");
@@ -3445,8 +3443,9 @@ fn the_config_works_with_the_mouse() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The footer has names, not keys: buttons where a letter is a command, and
-/// only the way out where it is text. Every key is in the help.
+/// The bottom has names, not keys: buttons where a letter is a command, and
+/// only the way out where it is text. Every key is in the help, where a click
+/// on its line does the same.
 #[test]
 fn the_footer_names_actions_and_the_help_names_keys() {
     let root = temp_root("footer-names");
@@ -3455,9 +3454,15 @@ fn the_footer_names_actions_and_the_help_names_keys() {
     let mut helper = judged_helper(work, &FsOps::with_root(root.clone()));
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
     terminal.draw(|f| helper.draw(f)).unwrap();
+    let actions = row_text(&terminal, 27);
+    assert!(
+        actions.starts_with("  [run all] [submit] [add]  "),
+        "{actions}"
+    );
+    assert_eq!(actions.matches('[').count(), 3, "{actions}");
     let normal = row_text(&terminal, 29);
-    assert!(normal.contains("[run]  [submit]  [edit]"), "{normal}");
     assert!(normal.trim_end().ends_with("[help]"), "{normal}");
+    assert_eq!(normal.matches('[').count(), 1, "{normal}");
 
     for (open, exit) in [('e', "Esc to save"), ('d', "Esc to close")] {
         helper.handle_event(key(KeyCode::Char(open)));
@@ -3468,10 +3473,15 @@ fn the_footer_names_actions_and_the_help_names_keys() {
             "{typing}"
         );
         assert_eq!(typing.matches('[').count(), 2, "{typing}");
+        let actions = row_text(&terminal, 27);
+        assert!(!actions.contains('['), "{actions}");
+        assert!(actions.contains("opening Codeforces E"), "{actions}");
         click(&mut helper, &terminal, &format!("[{exit}]"));
         assert!(matches!(helper.input_mode, InputMode::Normal));
     }
 
+    let problem = helper.active_problem.as_mut().unwrap();
+    problem.original = Some(problem.test_cases[..1].to_vec());
     helper.show_help = true;
     terminal.draw(|f| helper.draw(f)).unwrap();
     let help = screen_text(&terminal);
@@ -3479,6 +3489,47 @@ fn the_footer_names_actions_and_the_help_names_keys() {
         assert!(help.contains(&format!("  {name} ")), "{name}: {help}");
     }
     assert!(help.contains("Ctrl-H"), "{help}");
+    assert!(help.contains("run all"), "{help}");
+    let line = find(&terminal, "originals");
+    helper.handle_event(mouse(MouseEventKind::Down(MouseButton::Left), line));
+    helper.handle_event(mouse(MouseEventKind::Up(MouseButton::Left), line));
+    assert!(matches!(helper.input_mode, InputMode::ConfirmRevert));
+
+    // What has no button is in the help of Normal mode, whatever goes on.
+    let general = ["directory", "config", "messages", "what's new", "quit"];
+    let start = Helper::new(root.join("problems"), &FsOps::with_root(root.clone()));
+    helper.input_mode = InputMode::Normal;
+    let mut running = judged_helper(root.join("problems"), &FsOps::with_root(root.clone()));
+    assert!(running.cmd_run().is_some());
+    let mut live = Helper::new(root.join("problems"), &FsOps::with_root(root.clone()));
+    let mut problem = sample_problem();
+    problem.name = "Live".into();
+    problem.url = "https://codeforces.com/contest/1/problem/L".into();
+    problem.test_cases.clear();
+    live.new_problem(problem);
+    assert!(live.cmd_run().is_some());
+    live.handle_event(key(KeyCode::Esc));
+    assert!(matches!(live.input_mode, InputMode::Normal));
+    for mut helper in [start, helper, running, live] {
+        for (width, height) in [(100, 30), (crate::components::splash::MIN_WIDTH, 21)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            for name in general {
+                helper.show_help = true;
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                let line = find(&terminal, &format!("   {name}"));
+                helper.handle_event(mouse(MouseEventKind::Down(MouseButton::Left), line));
+                let sent = helper.handle_event(mouse(MouseEventKind::Up(MouseButton::Left), line));
+                assert!(!helper.show_help, "{name}");
+                assert!(
+                    helper.open_sheet().is_some()
+                        || helper.input_mode == InputMode::Directory
+                        || matches!(sent, Some(ToHelper(HelperCommand::Quit))),
+                    "{name}"
+                );
+                helper.handle_event(key(KeyCode::Esc));
+            }
+        }
+    }
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -3556,28 +3607,30 @@ fn both_layouts_stack_header_body_footer_and_rules() {
             assert_eq!(buf[(width - 1, console_y)].bg, theme::surface());
             assert!(row_text(&terminal, console_y).contains("[help]"));
             let subs = helper.submissions_area;
-            assert_eq!(subs.height, 2, "title + 1 submission row: {subs:?}");
-            assert_eq!(subs.bottom() + layout.footer_pad, console_y);
-            if compact {
-                assert_eq!(subs.bottom(), console_y);
+            assert_eq!(subs.height, 1, "one submission: {subs:?}");
+            let actions_y = console_y - layout.footer_pad - 1;
+            assert!(row_text(&terminal, actions_y).starts_with("  [run all] [submit]"));
+            if width == min_w {
+                assert_eq!(subs.bottom(), actions_y, "on a row of its own");
             } else {
+                assert_eq!(subs.y, actions_y, "beside the buttons");
+            }
+            if !compact {
                 assert_eq!(row_text(&terminal, console_y - 1).trim(), "", "{screen}");
                 assert_eq!(buf[(0, console_y - 1)].bg, theme::bg());
             }
-            // Footer rule touches the submissions title row, and the cases
-            // run right up to its row, which reads as the gap.
-            assert_eq!(buf[(0, subs.y - 1)].symbol(), "▁", "{screen}");
-            assert_eq!(buf[(0, subs.y - 1)].fg, theme::border());
+            // The cases run right up to a blank row, and there is no line.
+            assert_eq!(row_text(&terminal, subs.y - 1).trim(), "", "{screen}");
             assert_eq!(
                 body_top as usize + helper.tc_list.available_height,
                 (subs.y - 1) as usize,
                 "{screen}"
             );
 
-            // Clicking a footer button where it is drawn works in both layouts.
+            // Clicking a button where it is drawn works in both layouts.
             if width >= 120 {
-                click(&mut helper, &terminal, "[config]");
-                assert_eq!(helper.input_mode, InputMode::Config);
+                click(&mut helper, &terminal, "[add]");
+                assert_eq!(helper.input_mode, InputMode::Editing);
                 helper.handle_event(key(KeyCode::Esc));
                 assert_eq!(helper.input_mode, InputMode::Normal);
             } else {
@@ -3589,18 +3642,17 @@ fn both_layouts_stack_header_body_footer_and_rules() {
         }
         assert!(case_heights.iter().all(|&h| h == 11), "{case_heights:?}");
 
-        // Without submissions, the footer rule sits right on the console in both layouts.
+        // Without submissions the cases end a row above the buttons.
         helper.submissions.clear();
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|f| helper.draw(f)).unwrap();
-        let buf = terminal.backend().buffer();
         assert_eq!(helper.submissions_area.height, 0);
-        assert_eq!(buf[(0, 22)].symbol(), "▁");
-        // The cases run right up to the rule's row, in the layout in force
-        // (the config sheet closed above may have put the saved one back).
-        let shown = view::frame_layout(helper.config_menu.compact);
-        let top = shown.header_rows() as usize + 2;
-        assert_eq!(top + helper.tc_list.available_height, 22);
+        let actions_y = 22 - layout.footer_pad;
+        assert!(row_text(&terminal, actions_y).contains("[run all]"));
+        assert_eq!(
+            body_top as usize + helper.tc_list.available_height + 1,
+            actions_y as usize
+        );
     }
 
     // Compare body case geometry side by side at 80x24: only header/footer differ.
@@ -4044,12 +4096,12 @@ fn both_layouts_toggle_live_and_handle_too_small() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Below the cases there is one quiet row before the footer: the rule's own
-/// row. The last row of a case sits right on it, mid-case and at the end of
+/// Below the cases there is one quiet row before the buttons. The last row of
+/// a case sits right on it, mid-case and at the end of
 /// the list, in both layouts, like the one quiet row above the cases.
 /// `ZCH_DUMP=1 cargo test one_blank_row -- --nocapture` prints each screen.
 #[test]
-fn one_blank_row_between_the_cases_and_the_footer_rule() {
+fn one_blank_row_between_the_cases_and_the_action_row() {
     use crate::components::{icons, ui};
 
     let root = temp_root("footer_gap");
@@ -4068,13 +4120,16 @@ fn one_blank_row_between_the_cases_and_the_footer_rule() {
         let layout = view::frame_layout(compact);
         let mut helper = Helper::new(work.clone(), &fs_ops);
         helper.config_menu.compact = compact;
+        helper.new_problem(sample_problem());
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         let rule_y = layout.header_rows();
         let body_top = rule_y + 2;
+        // The blank row above the buttons.
+        let gap = height - 3 - layout.footer_pad;
 
-        // Draws, then checks the footer gap: the row right above the footer
-        // rule is the case's own last row (its rail), the one under the
-        // progress rule is blank. Gives back the row above the footer rule.
+        // Draws, then checks the gaps: the row right above the lower one is
+        // the case's own last row (its rail), and both are blank. Gives back
+        // the row above the lower one.
         let draw =
             |helper: &mut Helper, terminal: &mut Terminal<TestBackend>, what: &str| -> String {
                 terminal.draw(|f| helper.draw(f)).unwrap();
@@ -4085,27 +4140,28 @@ fn one_blank_row_between_the_cases_and_the_footer_rule() {
                 dump_screen(terminal);
                 let screen = screen_text(terminal);
                 let buf = terminal.backend().buffer();
-                let footer_rule = (body_top..height - 1)
-                    .rev()
-                    .find(|y| buf[(0, *y)].symbol() == "▁")
-                    .expect("the footer rule");
-                assert_eq!(footer_rule, height - 2, "{what}: no submissions\n{screen}");
+                assert_eq!(row_text(terminal, gap).trim(), "", "{what}\n{screen}");
                 assert_eq!(
-                    body_top as usize + helper.tc_list.available_height,
-                    footer_rule as usize,
-                    "{what}: the body ends on the rule's row\n{screen}"
+                    row_text(terminal, gap + 1).contains("[run all]"),
+                    helper.input_mode == InputMode::Normal,
+                    "{what}\n{screen}"
                 );
                 assert_eq!(
-                    buf[(ui::GUTTER, footer_rule - 1)].symbol(),
+                    body_top as usize + helper.tc_list.available_height,
+                    gap as usize,
+                    "{what}: the body ends on the blank row\n{screen}"
+                );
+                assert_eq!(
+                    buf[(ui::GUTTER, gap - 1)].symbol(),
                     icons::RAIL,
-                    "{what}: the case runs right up to the footer rule\n{screen}"
+                    "{what}: the case runs right up to the blank row\n{screen}"
                 );
                 assert_eq!(
                     row_text(terminal, rule_y + 1).trim(),
                     "",
                     "{what}\n{screen}"
                 );
-                row_text(terminal, footer_rule - 1)
+                row_text(terminal, gap - 1)
             };
 
         // One case taller than the screen, scrolled to its middle.
@@ -4154,7 +4210,7 @@ fn one_blank_row_between_the_cases_and_the_footer_rule() {
         assert_ne!(scrollbar, "▐", "nothing to scroll");
 
         // Collapsed cases at the end of the list: the last header sits on the
-        // rule, and the gap between cases stays.
+        // blank row, and the gap between cases stays.
         helper.tc_list.testcases = (0..30)
             .map(|i| {
                 let mut tc = TestCase::new(&i.to_string(), "");
@@ -4167,14 +4223,14 @@ fn one_blank_row_between_the_cases_and_the_footer_rule() {
         assert!(row.contains("30"), "the last case's header: {row}");
         let buf = terminal.backend().buffer();
         assert_eq!(
-            buf[(ui::GUTTER, height - 4)].symbol(),
+            buf[(ui::GUTTER, gap - 2)].symbol(),
             " ",
             "gap between cases"
         );
-        assert_eq!(buf[(ui::GUTTER, height - 5)].symbol(), icons::RAIL);
+        assert_eq!(buf[(ui::GUTTER, gap - 3)].symbol(), icons::RAIL);
 
         // A tall case being edited, last or in the middle, fills the body
-        // exactly: from the quiet row to the footer rule.
+        // exactly: from one quiet row to the other.
         for active in [2, 1] {
             // A fresh list: the wheel above left it scrolled by hand.
             helper.tc_list = crate::components::tc_list::TestCaseList::new();
@@ -4193,6 +4249,539 @@ fn one_blank_row_between_the_cases_and_the_footer_rule() {
             assert_eq!(tc.area.rect.y, body_top, "{active}");
             helper.input_mode = InputMode::Normal;
         }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The icon of case `index` on screen.
+fn icon_of(helper: &Helper, index: usize, action: CaseAction) -> Position {
+    let at = CaseAction::ALL.iter().position(|a| *a == action).unwrap();
+    let area = helper.tc_list.testcases[index].icon_areas[at];
+    assert_eq!((area.width, area.height), (3, 1), "case {index} {action:?}");
+    Position::new(area.x + 1, area.y)
+}
+
+fn press_and_release(helper: &mut Helper, down: Position, up: Position) -> Option<PassingCommand> {
+    let left = MouseButton::Left;
+    assert!(
+        helper
+            .handle_event(mouse(MouseEventKind::Down(left), down))
+            .is_none(),
+        "it acts on release"
+    );
+    helper.handle_event(mouse(MouseEventKind::Up(left), up))
+}
+
+#[test]
+fn case_icons_act_on_their_own_case() {
+    let root = temp_root("case_icons");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    let min_width = crate::components::splash::MIN_WIDTH;
+    for width in [73, min_width] {
+        std::fs::create_dir_all(work.join(width.to_string())).unwrap();
+    }
+    use CaseAction::{Delete, Edit, Run};
+
+    for (width, height) in [(73, 40), (min_width, 40)] {
+        // Its own folder: the last round deleted a case.
+        let mut helper = judged_helper(work.join(width.to_string()), &fs_ops);
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        macro_rules! draw {
+            () => {
+                terminal.draw(|f| helper.draw(f)).unwrap()
+            };
+        }
+        let folds = |helper: &Helper| -> Vec<bool> {
+            let cases = helper.tc_list.testcases.iter();
+            cases.map(|tc| tc.collapsed).collect()
+        };
+        draw!();
+        let folded = folds(&helper);
+        assert_eq!(folded, [true, false, false]);
+
+        // Right after the number, quiet until the pointer is on one.
+        let run = icon_of(&helper, 1, Run);
+        for (action, colour) in [
+            (Run, theme::accent()),
+            (Edit, theme::accent()),
+            (Delete, theme::error()),
+        ] {
+            let at = icon_of(&helper, 1, action);
+            helper.handle_event(mouse(MouseEventKind::Moved, Position::new(0, height - 1)));
+            draw!();
+            let cell = terminal.backend().buffer()[(at.x, at.y)].clone();
+            assert_eq!(cell.symbol(), action.icon());
+            assert_eq!(cell.fg, theme::faint());
+            helper.handle_event(mouse(MouseEventKind::Moved, Position::new(at.x + 1, at.y)));
+            draw!();
+            let buffer = terminal.backend().buffer();
+            assert_eq!(buffer[(at.x, at.y)].fg, colour);
+            for x in at.x - 1..=at.x + 1 {
+                assert_eq!(buffer[(x, at.y)].bg, crate::components::ui::hover());
+            }
+        }
+        assert_eq!(run.x, 8, "a blank cell after the number");
+
+        // Sliding off is a way out, to the next icon too.
+        let edit = icon_of(&helper, 1, Edit);
+        assert!(press_and_release(&mut helper, run, edit).is_none());
+        assert!(!helper.running && helper.input_mode == InputMode::Normal);
+        // The same icon of another case is another one.
+        let first = icon_of(&helper, 0, Edit);
+        press_and_release(&mut helper, edit, first);
+        assert_eq!(helper.input_mode, InputMode::Normal);
+
+        // Run: only the second case is sent, and only it loses its verdict.
+        let sent = press_and_release(&mut helper, run, run);
+        let Some(ToRunner(RunnerCommand::RunCode { only, problem, .. })) = sent else {
+            panic!("a run");
+        };
+        assert_eq!((only, problem.test_cases.len()), (Some(1), 3));
+        assert_eq!(folds(&helper), folded, "a click on an icon folds nothing");
+        let verdict = |helper: &Helper, index: usize| helper.tc_list.testcases[index].verdict;
+        assert_eq!(verdict(&helper, 0), CaseVerdict::AC { ms: 4 });
+        assert_eq!(verdict(&helper, 1), CaseVerdict::Pending);
+        assert_eq!(verdict(&helper, 2), CaseVerdict::RE);
+
+        // Another click now is refused, like the key.
+        draw!();
+        let again = icon_of(&helper, 0, Run);
+        assert!(press_and_release(&mut helper, again, again).is_none());
+        assert_eq!(console_text(&helper), RunRefusal::AlreadyRunning.message());
+        assert_eq!(verdict(&helper, 0), CaseVerdict::AC { ms: 4 });
+        helper.handle_event(key(KeyCode::Esc));
+        assert!(!helper.running);
+
+        // Edit: the cursor is in the second case's input.
+        draw!();
+        press_and_release(&mut helper, edit, edit);
+        assert_eq!(helper.input_mode, InputMode::Editing);
+        assert_eq!(helper.tc_list.active_area, 1);
+        assert_eq!(helper.tc_list.active_box, ActiveBox::Input);
+        type_text(&mut helper, "7");
+        assert_eq!(helper.tc_list.testcases[1].pane_text(PaneKind::Input), "57");
+        // The icons are gone, and so are their buttons.
+        draw!();
+        assert!(!screen_text(&terminal).contains(Run.icon()));
+        assert_eq!(crate::components::ui::press_at(edit), None);
+        helper.handle_event(key(KeyCode::Esc));
+        helper.handle_event(key(KeyCode::Char('e')));
+        assert_eq!(helper.tc_list.active_area, 0, "the key starts at the first");
+        helper.handle_event(key(KeyCode::Esc));
+
+        // Delete: asks right away, unfolds nothing, and leaving it goes back
+        // to Normal mode.
+        for (tc, folded) in helper.tc_list.testcases.iter_mut().zip(&folded) {
+            tc.collapsed = *folded;
+        }
+        draw!();
+        let delete = icon_of(&helper, 1, Delete);
+        press_and_release(&mut helper, delete, delete);
+        assert_eq!(helper.input_mode, InputMode::ConfirmDelete);
+        assert_eq!(folds(&helper), folded);
+        draw!();
+        assert!(screen_text(&terminal).contains("Delete case 2"));
+        helper.handle_event(key(KeyCode::Esc));
+        assert_eq!(helper.input_mode, InputMode::Normal);
+        assert_eq!(helper.tc_list.testcases.len(), 3);
+        // `x` still goes back to picking a case.
+        for (code, mode) in [
+            (KeyCode::Char('x'), InputMode::DeleteSelect),
+            (KeyCode::Enter, InputMode::ConfirmDelete),
+            (KeyCode::Esc, InputMode::DeleteSelect),
+            (KeyCode::Esc, InputMode::Normal),
+        ] {
+            helper.handle_event(key(code));
+            assert_eq!(helper.input_mode, mode);
+        }
+        for (tc, folded) in helper.tc_list.testcases.iter_mut().zip(&folded) {
+            tc.collapsed = *folded;
+        }
+        draw!();
+        press_and_release(&mut helper, delete, delete);
+        helper.handle_event(key(KeyCode::Enter));
+        assert_eq!(helper.input_mode, InputMode::Normal);
+        let inputs: Vec<String> = (helper.tc_list.testcases.iter())
+            .map(|tc| tc.pane_text(PaneKind::Input))
+            .collect();
+        assert_eq!(inputs, ["1 2", "3\n1 2 3"]);
+
+        // Scrolled out of view, nothing of the first case can be clicked, not
+        // even while the rest of it still shows.
+        helper.tc_list.testcases[0].collapsed = false;
+        let mut small = Terminal::new(TestBackend::new(width, 21)).unwrap();
+        for scroll in 1..14 {
+            helper.tc_list.scroll_row = scroll;
+            small.draw(|f| helper.draw(f)).unwrap();
+            for (index, tc) in helper.tc_list.testcases.iter().enumerate() {
+                let shows = !tc.collapse_toggle_area.rect.is_empty();
+                assert!(tc.icon_areas.iter().all(|area| area.is_empty() != shows));
+                assert!(index > 0 || !shows);
+            }
+            for y in 0..21 {
+                for x in 0..width {
+                    let press = crate::components::ui::press_at(Position::new(x, y));
+                    let icon = small.backend().buffer()[(x, y)].symbol();
+                    if let Some(Press::Case(index, _)) = press {
+                        assert_ne!(index, 0, "scrolled by {scroll}");
+                    } else {
+                        assert!(CaseAction::ALL.iter().all(|a| a.icon() != icon));
+                    }
+                }
+            }
+        }
+
+        // The card that drops from the header covers the first case's icons.
+        helper.tc_list.scroll_row = 0;
+        helper.handle_event(mouse(
+            MouseEventKind::Down(MouseButton::Left),
+            Position::new(8, 3),
+        ));
+        draw!();
+        assert_eq!(crate::components::ui::press_at(Position::new(8, 6)), None);
+        helper.header_card = None;
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Hands `command` to a real runner and everything it says back to `helper`,
+/// until the run is over.
+fn run_for_real(
+    helper: &mut Helper,
+    runner: &Sender<RunnerCommand>,
+    replies: &mpsc::Receiver<PassingCommand>,
+    command: Option<PassingCommand>,
+) {
+    let Some(ToRunner(command)) = command else {
+        panic!("a run");
+    };
+    runner.send(command).unwrap();
+    while helper.running {
+        match replies.recv_timeout(Duration::from_secs(20)).unwrap() {
+            ToHelper(HelperCommand::RunPhase { run_id, message }) => {
+                helper.run_phase(run_id, message)
+            }
+            ToHelper(HelperCommand::CaseResult {
+                run_id,
+                index,
+                verdict,
+            }) => helper.apply_case_result(run_id, index, verdict),
+            ToHelper(HelperCommand::RunFinished { run_id, elapsed_ms }) => {
+                helper.run_finished(run_id, elapsed_ms)
+            }
+            _ => panic!("not about a run"),
+        }
+    }
+}
+
+/// Runs single cases with Python and with C++, where it may not compile.
+#[test]
+fn a_single_case_run_never_counts_as_all_passed() {
+    for tool in ["python3", "g++"] {
+        if Command::new(tool).arg("--version").output().is_err() {
+            return;
+        }
+    }
+    let root = temp_root("single_run");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    assert!(fs_ops.save_config(&UserConfig {
+        language: Language::Python,
+        ..Default::default()
+    }));
+    let (tx, replies) = mpsc::channel();
+    let runner = crate::core::runner::spawn_runner(tx, fs_ops.clone());
+
+    let mut helper = Helper::new(work, &fs_ops);
+    let file = helper.new_problem(sample_problem()).unwrap();
+    // Every write is a change, however quickly it follows the last one.
+    let mut writes = 0;
+    let mut write = |code: &str| {
+        writes += 1;
+        std::fs::write(&file, code).unwrap();
+        let later = std::time::SystemTime::now() + Duration::from_secs(writes);
+        let source = std::fs::File::options().write(true).open(&file).unwrap();
+        source.set_modified(later).unwrap();
+    };
+    let sum = "print(sum(map(int, input().split())))\n";
+    write(sum);
+    macro_rules! run_case {
+        ($index:expr) => {{
+            let command = helper.cmd_run_case($index);
+            run_for_real(&mut helper, &runner, &replies, command);
+        }};
+    }
+    macro_rules! run_all {
+        () => {{
+            let command = helper.cmd_run();
+            run_for_real(&mut helper, &runner, &replies, command);
+        }};
+    }
+    let verdict = |helper: &Helper, index: usize| helper.tc_list.testcases[index].verdict;
+    let got = |helper: &Helper, index: usize| helper.tc_list.testcases[index].got_content.clone();
+
+    // Before any full run: the second case has its result, the first none.
+    run_case!(1);
+    assert_eq!(verdict(&helper, 0), CaseVerdict::Pending);
+    assert!(matches!(verdict(&helper, 1), CaseVerdict::WA { .. }));
+    assert_eq!(got(&helper, 1).as_deref(), Some("5"));
+    let said = console_text(&helper);
+    assert!(said.starts_with("case 2 failed · "), "{said}");
+    assert_eq!(helper.local_tests(), LocalTests::NotRun { total: 2 });
+
+    // While it runs: the spinner is on that case, and no other one waits.
+    helper.tc_list.testcases[1].reset_result();
+    helper.tc_list.testcases[0].collapsed = true;
+    let command = helper.cmd_run_case(1);
+    assert_eq!(console_text(&helper), "running case 2");
+    let mut terminal = Terminal::new(TestBackend::new(73, 40)).unwrap();
+    for phase in ["compiling…", "running case 2/2…"] {
+        helper.run_phase(helper.run_id, phase.to_string());
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        dump_screen(&terminal);
+        let screen = screen_text(&terminal);
+        let row = |index: usize| {
+            let area = helper.tc_list.testcases[index].area.rect;
+            row_text(&terminal, area.y)
+        };
+        assert!(row(1).contains(" running "), "{screen}");
+        assert!(!row(0).contains("running"), "{screen}");
+        assert!(!screen.contains("queued"), "{screen}");
+        assert!(!screen.contains("waiting for its turn"), "{screen}");
+    }
+    assert_eq!(console_text(&helper), "running case 2");
+    assert_eq!(helper.run_progress.total, 1);
+    run_for_real(&mut helper, &runner, &replies, command);
+    assert_eq!(helper.run_progress.done, 1);
+
+    // The full run fails on the second case. With an expected answer that is
+    // only on screen it passes, and as the file is the same, that counts.
+    run_all!();
+    let failed = LocalTests::Failed {
+        failed: 1,
+        total: 2,
+    };
+    assert_eq!(helper.local_tests(), failed);
+    let first = (verdict(&helper, 0), got(&helper, 0));
+    assert!(first.0.is_ac());
+    helper.tc_list.testcases[0].collapsed = false;
+    let wrong = std::mem::replace(&mut helper.tc_list.testcases[1], TestCase::new("5", "5"));
+    run_case!(1);
+    assert!(verdict(&helper, 1).is_ac());
+    let said = console_text(&helper);
+    assert!(said.starts_with("case 2 passed · "), "{said}");
+    assert_eq!((verdict(&helper, 0), got(&helper, 0)), first);
+    assert!(!helper.tc_list.testcases[0].collapsed, "it stays open");
+    assert_eq!(helper.local_tests(), LocalTests::Passed { total: 2 });
+
+    // And the other way round.
+    helper.tc_list.testcases[1] = wrong;
+    run_case!(1);
+    assert_eq!(helper.local_tests(), failed);
+    helper.tc_list.testcases[1] = TestCase::new("5", "5");
+    run_case!(1);
+    assert_eq!(helper.local_tests(), LocalTests::Passed { total: 2 });
+
+    // Cancelled, the case has no verdict, so not every case passed.
+    assert!(helper.cmd_run_case(0).is_some());
+    assert_eq!(helper.local_tests(), LocalTests::NotRun { total: 2 });
+    helper.handle_event(key(KeyCode::Esc));
+    assert!(!helper.running);
+    assert!(verdict(&helper, 1).is_ac());
+    assert_eq!(helper.local_tests(), LocalTests::NotRun { total: 1 });
+    run_case!(0);
+    assert_eq!(helper.local_tests(), LocalTests::Passed { total: 2 });
+
+    // The source changes: the old verdicts of the other cases don't count,
+    // however many cases run on their own.
+    write("print(5)\n");
+    assert_eq!(helper.local_tests(), LocalTests::Stale);
+    run_case!(1);
+    assert!((0..2).all(|index| verdict(&helper, index).is_ac()));
+    assert_eq!(helper.local_tests(), LocalTests::Stale);
+    helper.handle_event(key(KeyCode::Char('s')));
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    let screen = screen_text(&terminal);
+    assert!(
+        screen.contains("the file changed since the last run"),
+        "{screen}"
+    );
+    helper.handle_event(key(KeyCode::Esc));
+    write(sum);
+    run_case!(0);
+    assert_eq!(helper.local_tests(), LocalTests::Stale);
+    run_all!();
+    assert_eq!(helper.local_tests(), LocalTests::Passed { total: 2 });
+
+    // A compile error is on that case only.
+    let cpp = file.with_extension("cpp");
+    std::fs::write(&cpp, "int main() { nonsense }\n").unwrap();
+    helper.active_problem.as_mut().unwrap().code_file = cpp;
+    run_case!(1);
+    assert_eq!(verdict(&helper, 1), CaseVerdict::CE);
+    assert!(verdict(&helper, 0).is_ac());
+    assert_eq!(console_text(&helper), "compile error");
+    assert_eq!(helper.local_tests(), LocalTests::NotRun { total: 2 });
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `ZCH_DUMP=1 cargo test the_action_row -- --nocapture` prints every screen.
+#[test]
+fn the_action_row_sits_above_the_console() {
+    let root = temp_root("action_row");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    let min_width = crate::components::splash::MIN_WIDTH;
+    let names = [
+        "D_Separate_Lily",
+        "A_Very_Long_Problem_Name_That_Never_Seems_To_End",
+        "C_コンテスト",
+        "B_Sum",
+        "F_Another_Rather_Long_Problem_Name",
+        "E_No_Trace",
+    ];
+
+    for compact in [false, true] {
+        let layout = view::frame_layout(compact);
+        let min_height = layout.min_height();
+        for (width, height) in [
+            (73, 40),
+            (120, 40),
+            (73, min_height),
+            (min_width, min_height),
+        ] {
+            for count in [0, 1, 6] {
+                let what = format!("compact={compact} {width}x{height}, {count} submissions");
+                let mut helper = judged_helper(work.clone(), &fs_ops);
+                helper.config_menu.compact = compact;
+                helper.submissions = names[names.len() - count..]
+                    .iter()
+                    .enumerate()
+                    .map(|(index, name)| Submission {
+                        id: index as u64,
+                        label: name.to_string(),
+                        tone: Tone::Progress,
+                        message: "waiting for verdict".into(),
+                        started: Instant::now(),
+                        finished: None,
+                    })
+                    .collect();
+                for (id, result) in [
+                    (0, "RESULT: Wrong answer on test 3"),
+                    (
+                        2,
+                        "BLOCKED: Codeforces answered 403, so it may not have arrived",
+                    ),
+                    (3, "RESULT: Accepted"),
+                ] {
+                    if count > 1 {
+                        helper.submit_finished(id, result.into());
+                    }
+                }
+
+                let console_y = height - 1;
+                let actions_y = console_y - layout.footer_pad - 1;
+                let rows = count.min(4) as u16;
+                let stacked = width == min_width;
+                let top = match (rows, stacked) {
+                    (0, _) => actions_y,
+                    (_, true) => actions_y - rows,
+                    (_, false) => actions_y + 1 - rows,
+                };
+                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                let mut check = |helper: &mut Helper, mode: &str, buttons: &str| {
+                    terminal.draw(|f| helper.draw(f)).unwrap();
+                    if std::env::var("ZCH_DUMP").is_ok() {
+                        println!("── {what}, {mode} ──");
+                    }
+                    dump_screen(&terminal);
+                    let screen = screen_text(&terminal);
+                    let buffer = terminal.backend().buffer();
+
+                    // The console is one grey row with only help on it, and
+                    // the way out of typing.
+                    let console = row_text(&terminal, console_y);
+                    assert!(console.trim_end().ends_with("[help]"), "{what}\n{screen}");
+                    let only = 1 + usize::from(mode == "editing");
+                    assert_eq!(console.matches('[').count(), only, "{console}");
+                    assert_eq!(buffer[(width - 1, console_y)].bg, theme::surface());
+                    for y in actions_y + 1..console_y {
+                        assert_eq!(row_text(&terminal, y).trim(), "", "{what}\n{screen}");
+                    }
+
+                    // The buttons are above it, on the canvas.
+                    let actions = row_text(&terminal, actions_y);
+                    if buttons.is_empty() {
+                        assert!(!actions.contains('['), "{what}\n{screen}");
+                    } else {
+                        let start = format!("  {buttons}  ");
+                        assert!(actions.starts_with(&start), "{what}\n{screen}");
+                    }
+                    for x in 0..28 {
+                        assert_eq!(buffer[(x, actions_y)].bg, theme::bg(), "{what}");
+                    }
+
+                    // The submissions end at the right gutter, newest first.
+                    let area = helper.submissions_area;
+                    assert_eq!(area.height, rows, "{what}\n{screen}");
+                    if rows > 0 {
+                        assert_eq!((area.y, area.right()), (top, width - 2), "{what}");
+                        assert!(
+                            row_text(&terminal, top).contains(" E_No_Trace "),
+                            "{screen}"
+                        );
+                        if stacked {
+                            assert_eq!(area.x, 2, "over the full width");
+                        } else {
+                            assert!(area.x >= 2 + 24 + 2, "clear of the buttons");
+                        }
+                    }
+                    assert_eq!(!helper.submissions_scrollbar_area.is_empty(), count > 4);
+
+                    // One blank row, then the cases, and no line in between.
+                    assert_eq!(row_text(&terminal, top - 1).trim(), "", "{what}\n{screen}");
+                    let body_top = layout.header_rows() + 2;
+                    let body = helper.tc_list.available_height;
+                    assert_eq!(body as u16, top - 1 - body_top, "{what}\n{screen}");
+                    assert!(body >= 4, "{what}\n{screen}");
+                    for y in body_top..height {
+                        assert!(!row_text(&terminal, y).starts_with(['▁', '▔', '─']));
+                    }
+                };
+
+                check(&mut helper, "normal", "[run all] [submit] [add]");
+                assert!(helper.cmd_run().is_some());
+                check(&mut helper, "running", "[cancel run esc]");
+                helper.handle_event(key(KeyCode::Esc));
+                helper.handle_event(key(KeyCode::Char('e')));
+                check(&mut helper, "editing", "");
+                helper.handle_event(key(KeyCode::Esc));
+                helper.handle_event(key(KeyCode::Char('x')));
+                check(&mut helper, "delete-select", "[confirm ⏎] [cancel esc]");
+                helper.handle_event(key(KeyCode::Esc));
+                helper.tc_list.clear();
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                let actions = row_text(&terminal, actions_y);
+                assert!(actions.starts_with("  [run] [submit] [add]"), "{actions}");
+            }
+        }
+
+        // The start screen has only the console, a blank row under the rest.
+        let mut helper = Helper::new(work.clone(), &fs_ops);
+        helper.config_menu.compact = compact;
+        let mut terminal = Terminal::new(TestBackend::new(min_width, min_height)).unwrap();
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        dump_screen(&terminal);
+        let screen = screen_text(&terminal);
+        assert_eq!(screen.matches('[').count(), 1, "{screen}");
+        assert_eq!(row_text(&terminal, min_height - 2).trim(), "", "{screen}");
+        assert_ne!(row_text(&terminal, min_height - 3).trim(), "", "{screen}");
     }
 
     let _ = std::fs::remove_dir_all(&root);

@@ -38,11 +38,22 @@ pub(super) struct RunProgress {
     /// The case running now; `None` while compiling.
     pub(super) current: Option<usize>,
     pub(super) failed: usize,
+    /// The one case of a run that leaves all others alone.
+    pub(super) only: Option<usize>,
 }
 
 impl Helper {
     pub fn cmd_run(&mut self) -> Option<PassingCommand> {
-        match self.begin_run() {
+        self.run(None)
+    }
+
+    /// Runs case `index` and leaves the others as they are.
+    pub(super) fn cmd_run_case(&mut self, index: usize) -> Option<PassingCommand> {
+        self.run(Some(index))
+    }
+
+    fn run(&mut self, only: Option<usize>) -> Option<PassingCommand> {
+        match self.begin_run(only) {
             Ok(command) => Some(command),
             Err(refusal) => {
                 self.status.warn(refusal.message());
@@ -51,9 +62,10 @@ impl Helper {
         }
     }
 
-    /// The only place that starts a run — both the TUI key and `zch send`
-    /// go through it, so the "already running" guard cannot drift.
-    pub(super) fn begin_run(&mut self) -> Result<PassingCommand, RunRefusal> {
+    /// The only place that starts a run — the TUI key, a case's icon and
+    /// `zch send` go through it, so the "already running" guard cannot drift.
+    /// With `only`, just that case is reset and run.
+    pub(super) fn begin_run(&mut self, only: Option<usize>) -> Result<PassingCommand, RunRefusal> {
         if self.running {
             return Err(RunRefusal::AlreadyRunning);
         }
@@ -69,8 +81,10 @@ impl Helper {
         problem.test_cases = self.current_test_cases();
         self.stop_session();
 
-        for tc in self.tc_list.testcases.iter_mut() {
-            tc.reset_result();
+        for (index, tc) in self.tc_list.testcases.iter_mut().enumerate() {
+            if only.is_none_or(|only| only == index) {
+                tc.reset_result();
+            }
         }
         self.running = true;
         self.run_started = Some(Instant::now());
@@ -79,24 +93,36 @@ impl Helper {
         self.run_cancel = cancel.clone();
         let total = problem.test_cases.len();
         self.run_progress = RunProgress {
-            total,
+            total: only.map_or(total, |_| 1),
+            only,
             ..RunProgress::default()
         };
-        self.last_run = Some(RunRecord {
-            passed: 0,
-            total,
-            compile_error: false,
-            file: problem.code_file.clone(),
-            source_stamp: source_stamp(&problem.code_file),
-        });
+        let stamp = source_stamp(&problem.code_file);
+        if only.is_none() || total == 1 {
+            self.last_run = Some(RunRecord {
+                passed: 0,
+                total,
+                compile_error: false,
+                file: problem.code_file.clone(),
+                source_stamp: stamp,
+            });
+        } else if let Some(record) = self.last_run.as_mut()
+            && (record.file != problem.code_file || record.source_stamp != stamp)
+        {
+            // The other verdicts are about another source: from here on the
+            // record can't be brought up to date by single cases.
+            record.source_stamp = None;
+        }
         self.motion.run_started();
         self.status.clear();
-        self.status.progress(format!(
-            "running {total} case{}",
-            if total == 1 { "" } else { "s" }
-        ));
+        self.status.progress(match only {
+            Some(index) => format!("running case {}", index + 1),
+            None if total == 1 => "running 1 case".to_string(),
+            None => format!("running {total} cases"),
+        });
         Ok(ToRunner(RunnerCommand::RunCode {
             problem,
+            only,
             run_id: self.run_id,
             cancel,
         }))
@@ -126,7 +152,10 @@ impl Helper {
         {
             let index = index.parse::<usize>().unwrap_or(1);
             self.run_progress.current = Some(index.saturating_sub(1));
-            format!("running {index}/{total}")
+            match self.run_progress.only {
+                Some(_) => format!("running case {index}"),
+                None => format!("running {index}/{total}"),
+            }
         } else {
             message
         };
@@ -243,13 +272,17 @@ impl Helper {
 
         // Progress counts what is done; the card itself shows the verdict, so
         // a failing case does not also shout in the status line mid-run.
-        self.run_progress.done = (index + 1).max(self.run_progress.done).min(total);
+        self.run_progress.done = match self.run_progress.only {
+            Some(_) => 1,
+            None => (index + 1).max(self.run_progress.done).min(total),
+        };
         if verdict.is_failed() {
             self.run_progress.failed += 1;
         }
     }
 
-    /// All cases of a run are in: summarize and focus the first failure.
+    /// All cases of a run are in: summarize and focus the first failure. A
+    /// run of a single case speaks of that one only.
     pub fn run_finished(&mut self, run_id: u64, elapsed_ms: u128) {
         if run_id != self.run_id {
             return;
@@ -283,24 +316,36 @@ impl Helper {
             .iter()
             .any(|tc| matches!(tc.verdict, CaseVerdict::CE));
 
-        if let Some(record) = self.last_run.as_mut() {
+        let only = self.run_progress.only;
+        if let Some(record) = self.last_run.as_mut()
+            && (only.is_none() || record.source_stamp.is_some())
+        {
             record.passed = passed;
             record.total = total;
             record.compile_error = compile_error;
         }
 
         let took = format_ms(elapsed_ms);
-        let first_failure = self
-            .tc_list
-            .testcases
-            .iter()
-            .position(|tc| tc.verdict.is_failed());
+        let verdicts = self.tc_list.testcases.iter().map(|tc| tc.verdict);
+        let first_failure = verdicts
+            .enumerate()
+            .filter(|(index, _)| only.is_none_or(|only| only == *index))
+            .find(|(_, verdict)| verdict.is_failed());
 
         // The cards carry the detail (which case, which verdict, the
         // compiler's message); the console only sums the run up.
-        let tone = if compile_error {
+        let tone = if let Some((_, CaseVerdict::CE)) = first_failure {
             self.status.error("compile error");
             Tone::Error
+        } else if let Some(index) = only {
+            let case = index + 1;
+            if first_failure.is_some() {
+                self.status.error(format!("case {case} failed · {took}"));
+                Tone::Error
+            } else {
+                self.status.success(format!("case {case} passed · {took}"));
+                Tone::Success
+            }
         } else if failed == 0 {
             self.status.success(format!("all {passed} passed · {took}"));
             Tone::Success
@@ -311,9 +356,7 @@ impl Helper {
         };
         self.motion.flash(tone);
 
-        if failed > 0
-            && let Some(idx) = first_failure
-        {
+        if let Some((idx, _)) = first_failure {
             // Bring the first failure into view.
             self.tc_list.active_area = idx;
             self.tc_list.update_scroll();

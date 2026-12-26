@@ -223,7 +223,7 @@ pub struct UserConfig {
     /// The colour theme: `prsweet`, `catppuccin`, `obsidian` or `daylight`.
     #[serde(default)]
     pub theme: crate::components::theme::ThemeName,
-    /// The compact layout: the slim one-line header and tighter footer.
+    /// The compact layout: the slim one-line header and tighter bottom.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compact: bool,
     /// The editor's command: a program on `PATH`, or a path to one. zch
@@ -390,6 +390,8 @@ pub struct SubmitConfig {
 pub enum RunnerCommand {
     RunCode {
         problem: ActiveProblem,
+        /// The one case to run, by its index; every case without it.
+        only: Option<usize>,
         run_id: u64,
         cancel: Arc<AtomicBool>,
     },

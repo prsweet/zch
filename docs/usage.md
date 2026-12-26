@@ -4,14 +4,14 @@ Back to the [README](../README.md).
 
 ## Keys
 
-The bottom line of the screen has a button for each action, and `Ctrl-H` or a click on `[help]` lists the keys for the mode you are in.
+The row above the console has the buttons you need most: `[run all]`, `[submit]` and `[add]`, `[cancel run]` during a run, and the ones of an interactive session or of deleting while that is on. `Ctrl-H` or a click on `[help]` lists all keys for the mode you are in; click a line there to do what it says.
 
 | Key | Action |
 | --- | --- |
 | `r` | compile (cached when unchanged) and run every case, or start an interactive session when the problem has no samples |
 | `a` | add a case |
 | `e` | edit cases |
-| `x` | delete a case |
+| `x` | choose a case and delete it |
 | `o` | go back to the original samples; asks first |
 | `s` | submit to Codeforces |
 | `n` | what's new: the changelog, also shown once after an upgrade |
@@ -26,16 +26,26 @@ The bottom line of the screen has a button for each action, and `Ctrl-H` or a cl
 
 zch has two layouts; the cases keep the same spacing in both.
 
-- **Full** (default) — the app bar (`zch`, the version and the problem) sits on one row, the folder path sits on its own row below, and there is a blank row under the submissions when any are shown. Pressing `d` turns the folder row into the directory console. Needs at least `48 × 21`.
-- **Compact** — a slim one-line header puts `zch`, the folder path and the problem on the same row (the version is on the `n` sheet), and the blank row under the submissions is dropped. Parent folders give way first so the current folder stays visible, then the end of the problem name; only a folder name wider than half the row is cut. Pressing `d` takes over the header row. Needs at least `48 × 19`.
+- **Full** (default) — the app bar (`zch`, the version and the problem) sits on one row, the folder path sits on its own row below, and there is a blank row between the buttons and the console. Pressing `d` turns the folder row into the directory console. Needs at least `48 × 21`.
+- **Compact** — a slim one-line header puts `zch`, the folder path and the problem on the same row (the version is on the `n` sheet), and the blank row above the console is dropped. Parent folders give way first so the current folder stays visible, then the end of the problem name; only a folder name wider than half the row is cut. Pressing `d` takes over the header row. Needs at least `48 × 19`.
 
 Turn **Compact** on or off in the config sheet (`c`); it previews live.
 
 ## Cases
 
-Each case has a header with its number, the verdict in the middle, and time and memory on the right. Below it sit three boxes: **input**, **expected** and **got**. The got box is framed in the verdict's colour, and for a wrong answer the characters that differ from the expected output are marked.
+Each case has a header with its number, three icons, the verdict in the middle, and time and memory on the right. Below it sit three boxes: **input**, **expected** and **got**. The got box is framed in the verdict's colour, and for a wrong answer the characters that differ from the expected output are marked.
 
 Accepted cases fold to their header; click `+` / `-` on a header to fold or unfold it by hand.
+
+### One case at a time
+
+The icons after a case's number act on that case alone: **run**, **edit** and **delete**. They show in Normal mode, and light up under the pointer.
+
+- **Run** compiles if the source changed and runs just that case, with what is on screen. The other cases keep their verdict, output and time. `r` still runs all of them.
+- **Edit** starts in that case's input box; `e` starts at the first case.
+- **Delete** asks about that case right away. `Esc` goes back to the cases.
+
+The submit dialog says that all cases passed only when every one was judged against the source as it is now. While the source has not changed since the last full run, running one case updates that result; after a change, run all of them again.
 
 ### Editing
 
@@ -46,6 +56,8 @@ Accepted cases fold to their header; click `+` / `-` on a header to fold or unfo
 ### Deleting
 
 `x` expands every case and marks the selected one in red. `Tab` / `Shift+Tab` choose the case, `Enter` opens a confirmation showing its input and expected output, and `Enter` again deletes it. `Backspace` goes back and `Esc` cancels.
+
+The delete icon of a case goes straight to the confirmation, and leaves the other cases folded.
 
 ### Original samples
 
@@ -60,10 +72,14 @@ Cases are saved per folder and file name, so two files named `A.cpp` in differen
 - Importing a problem again opens its file and loads your saved cases. If the site's samples have changed, the console says so and your cases stay.
 - Opening a file that has no cases yet uses the ones an older version saved under its name. If there are none, it looks for another folder with the same `// URL:` and starts from the original samples there.
 
+## Submissions
+
+Submissions show at the bottom right, beside the buttons, with the newest at the top. Each has its problem and status, and a clock while it is being judged. At most four show at once; the wheel scrolls to older ones. In a window narrower than 65 columns they have rows of their own above the buttons. When space is short a name is cut first, down to 10 characters, then the status: double-click to read all of it.
+
 ## Mouse
 
 - **Rest the pointer** on the folder or the problem name in the header, or click it, to see it in full. Click the card to copy it; the folder is copied as a full path. zch does not need keyboard focus for this, as long as the terminal reports mouse movement to it.
-- **Click a button** in the footer or on a dialog, or a line in the help. Dialogs need nothing but the mouse: a question has its buttons at the bottom right, the others close at the top right, and in the config you click a field, an arrow, or the `×` of a flag to remove it. Every click has a key that does the same, except removing a flag.
+- **Click a button** above the console or on a dialog, an icon of a case, or a line in the help. It acts when you let go, so sliding off is a way out. Dialogs need nothing but the mouse: a question has its buttons at the bottom right, the others close at the top right, and in the config you click a field, an arrow, or the `×` of a flag to remove it. Every button has a key that does the same; only removing a flag and running a single case need the mouse.
 - **Double-click** anything shown cut short to read it whole: a case box whose content does not fit, a capped output, a config error, a console message, a submission or a file listing. Text that already fits opens nothing.
 - In that viewer, scroll with the wheel, `↑` / `↓`, `←` / `→` and `PgUp` / `PgDn`, or drag either scrollbar. `Esc` closes it.
 - **Drag** across text inside a panel to select it; releasing copies it to the clipboard.

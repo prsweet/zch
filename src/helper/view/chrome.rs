@@ -1,4 +1,5 @@
-//! The frame around the work: header, progress rule, submissions, console.
+//! The frame around the work: header, progress rule, submissions, buttons,
+//! console.
 
 use super::*;
 
@@ -8,6 +9,37 @@ pub(in crate::helper) const HELP_KEY: &str = "Ctrl-H";
 
 /// Nerd Font powerline arrow: closes the mode segment into the console.
 const SEGMENT_END: &str = "\u{e0b0}";
+
+/// Keys and what they do, as the buttons and the help name them.
+type Keys = &'static [(&'static str, &'static str)];
+
+// The buttons of the action row. The help lists the same ones first.
+const CASE_KEYS: Keys = &[("r", "run all"), ("s", "submit"), ("a", "add")];
+/// Without cases the program runs live.
+const EMPTY_KEYS: Keys = &[("r", "run"), ("s", "submit"), ("a", "add")];
+const RUNNING_KEYS: Keys = &[("Esc", "cancel run")];
+const SESSION_KEYS: Keys = &[("Enter", "type"), ("Esc", "stop"), ("r", "restart")];
+const DELETE_KEYS: Keys = &[("Enter", "confirm"), ("Esc", "cancel")];
+/// What works in Normal mode with or without a problem: only in the help.
+const GENERAL_KEYS: Keys = &[
+    ("d", "directory"),
+    ("c", "config"),
+    ("m", "messages"),
+    ("n", "what's new"),
+    ("q", "quit"),
+];
+
+/// The cells between two buttons of the action row.
+const ACTION_GAP: u16 = 1;
+
+/// The cells between the name, the status and the clock of a submission.
+const COLUMN_GAP: usize = 2;
+/// The state glyph and the space after it.
+const GLYPH_WIDTH: usize = 2;
+/// Fixed, so the status beside the clock stays put while it ticks.
+const CLOCK_WIDTH: usize = 5;
+/// What is left of a name before the status is cut too.
+const NAME_MIN: usize = 10;
 
 impl Helper {
     /// The header on the raised surface. Full puts the app bar above the
@@ -212,22 +244,10 @@ impl Helper {
         }
     }
 
-    /// The rule over the footer.
-    pub(in crate::helper) fn draw_footer_rule(&self, frame: &mut Frame, row: Rect) {
-        frame.render_widget(
-            Span::styled(
-                ui::BOTTOM_RULE.repeat(row.width as usize),
-                Style::new().fg(theme::border()),
-            ),
-            row,
-        );
-    }
-
     pub(in crate::helper) fn submissions_viewport(&self) -> usize {
-        if self.submissions_area.height > 1 {
-            self.submissions_area.height as usize - 1
-        } else {
-            SUBMISSION_VIEWPORT
+        match self.submissions_area.height {
+            0 => SUBMISSION_VIEWPORT,
+            rows => rows as usize,
         }
     }
 
@@ -261,121 +281,86 @@ impl Helper {
         }
     }
 
-    /// One row per submission, newest first: its state glyph, the problem,
-    /// what the judge says, and how long ago (or how long so far).
+    /// The buttons for what is on screen now, on the canvas like the cases.
+    /// The row keeps its place without any: while typing, and under a sheet,
+    /// which has its own.
+    pub(in crate::helper) fn draw_actions(&self, frame: &mut Frame, row: Rect) {
+        if row.is_empty() || self.open_sheet().is_some() || self.typing_exit().is_some() {
+            return;
+        }
+        draw_keys(frame, row, self.action_keys(), ACTION_GAP, theme::bg());
+    }
+
+    fn action_keys(&self) -> Keys {
+        match self.input_mode {
+            InputMode::DeleteSelect => DELETE_KEYS,
+            InputMode::Normal if self.running => RUNNING_KEYS,
+            InputMode::Normal if self.active_problem.is_none() => &[],
+            InputMode::Normal if self.session_waits() => SESSION_KEYS,
+            InputMode::Normal if self.tc_list.testcases.is_empty() => EMPTY_KEYS,
+            InputMode::Normal => CASE_KEYS,
+            _ => &[],
+        }
+    }
+
+    /// The cells kept for the buttons beside the submissions, which do not
+    /// change with a run or a mode of the same problem.
+    pub(in crate::helper) fn actions_width(&self) -> u16 {
+        keys_width(self.action_keys(), ACTION_GAP).max(keys_width(CASE_KEYS, ACTION_GAP)) as u16
+    }
+
+    /// Whether an interactive program is running that can be typed to.
+    fn session_waits(&self) -> bool {
+        self.tc_list.testcases.is_empty()
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|s| s.alive && !s.stopping)
+    }
+
+    /// One row per submission, newest first: its state glyph and problem on
+    /// the left, what the judge says on the right, and how long so far while
+    /// it is out. `room` is all they may take: on rows shared with the
+    /// buttons they are a block at its right end, as wide as the widest of
+    /// them; on rows of their own they fill it.
     pub(in crate::helper) fn draw_submissions(
         &mut self,
         frame: &mut Frame,
-        area: Rect,
+        room: Rect,
+        stacked: bool,
         now: Instant,
     ) {
-        self.submissions_area = area;
+        self.submissions_area = Rect::default();
         self.submissions_scrollbar_area = Rect::default();
-        if area.height < 2 {
+        if room.is_empty() {
             self.submissions_scrollbar_drag = None;
             return;
         }
-
-        // The title row: what this block is, and how many are still out.
-        let total = self.submissions.len();
-        let judging = self.submissions.iter().filter(|s| !s.done()).count();
-        let title = Rect {
-            x: area.x + ui::GUTTER,
-            width: area.width.saturating_sub(ui::GUTTER * 2),
-            height: 1,
-            ..area
+        let widest = self.submissions.iter().map(submission_width).max();
+        let width = match widest {
+            Some(widest) if !stacked => room.width.min(widest as u16),
+            _ => room.width,
         };
-        let count = match judging {
-            0 => format!("{total} done"),
-            n => format!("{n} judging · {} done", total - n),
-        };
-        ui::row(
-            frame,
-            title,
-            Line::from(Span::styled(
-                "Submissions",
-                Style::new().fg(theme::muted()).bold(),
-            )),
-            Line::from(Span::styled(count, Style::new().fg(theme::faint()))),
-        );
-
         let area = Rect {
-            y: area.y + 1,
-            height: area.height - 1,
-            ..area
+            x: room.right() - width,
+            width,
+            ..room
         };
+        self.submissions_area = area;
+        self.text_regions.push(area);
         let viewport = area.height as usize;
-        let max_scroll = total.saturating_sub(viewport);
+        let max_scroll = self.submissions.len().saturating_sub(viewport);
         self.submission_scroll = self.submission_scroll.min(max_scroll);
-        let needs_scrollbar = total > viewport;
-        let rows = Rect {
-            x: area.x + ui::GUTTER,
-            width: area
-                .width
-                .saturating_sub(ui::GUTTER * 2 + u16::from(needs_scrollbar)),
-            ..area
-        };
-        self.text_regions.push(rows);
-        let label_width = self
-            .submissions
-            .iter()
-            .map(|s| s.label.chars().count())
-            .max()
-            .unwrap_or(0)
-            .min(rows.width as usize / 3);
 
-        for (index, submission) in self
-            .submissions
-            .iter()
-            .rev()
-            .skip(self.submission_scroll)
-            .take(viewport)
-            .enumerate()
-        {
-            let line = Rect {
-                y: rows.y + index as u16,
-                height: 1,
-                ..rows
-            };
-            // Only a submission still being judged shows a clock.
-            let (message_color, when) = if submission.done() {
-                (submission.tone.color(), String::new())
-            } else {
-                (
-                    theme::muted(),
-                    format_elapsed(now.saturating_duration_since(submission.started)),
-                )
-            };
-            let label = ui::truncate(&submission.label, label_width);
-            let pad = label_width.saturating_sub(label.chars().count());
-            // The verdict message is not cut, but the row may be too narrow
-            // for it: then the whole submission is a double-click away.
-            let needed = 2 + label_width + 3 + submission.message.width() + 2 + when.width();
-            if label != submission.label || needed > line.width as usize {
-                ui::reveal(
-                    line,
-                    "Submission",
-                    &format!("{}\n{}", submission.label, submission.message),
-                );
-            }
-            let left = Line::from(vec![
-                Span::styled(
-                    format!("{} ", submission.tone.glyph(self.motion.epoch, now)),
-                    Style::new().fg(submission.tone.color()).bold(),
-                ),
-                Span::styled(
-                    format!("{label}{}   ", " ".repeat(pad)),
-                    Style::new().fg(theme::text()),
-                ),
-                Span::styled(submission.message.clone(), Style::new().fg(message_color)),
-            ]);
-            let right = Line::from(Span::styled(when, Style::new().fg(theme::faint())));
-            ui::row(frame, line, left, right);
+        let shown = self.submissions.iter().rev().skip(self.submission_scroll);
+        for (row, submission) in area.rows().zip(shown) {
+            self.draw_submission(frame, row, submission, now);
         }
 
-        if needs_scrollbar {
+        if max_scroll > 0 {
+            // At the edge of the screen, like the cases' own.
             let scrollbar_area = Rect {
-                x: area.right() - 1,
+                x: frame.area().right() - 1,
                 width: 1,
                 ..area
             };
@@ -391,10 +376,46 @@ impl Helper {
         }
     }
 
+    /// Once it is judged, only the glyph and the verdict keep their colour.
+    /// On a row too narrow for all of it the name is cut first, then the
+    /// status; the whole submission is a double-click away.
+    fn draw_submission(&self, frame: &mut Frame, row: Rect, submission: &Submission, now: Instant) {
+        let (name_color, status_color, clock) = if submission.done() {
+            (theme::muted(), submission.tone.color(), String::new())
+        } else {
+            let clock = format_clock(now.saturating_duration_since(submission.started));
+            let clock = format!("{clock:>width$}", width = COLUMN_GAP + CLOCK_WIDTH);
+            (theme::text(), theme::muted(), clock)
+        };
+        let room = (row.width as usize).saturating_sub(GLYPH_WIDTH + COLUMN_GAP + clock.width());
+        let name_room = room
+            .saturating_sub(submission.message.width())
+            .max(NAME_MIN.min(submission.label.width()));
+        let name = ui::truncate(&submission.label, name_room);
+        let status = ui::truncate(&submission.message, room.saturating_sub(name.width()));
+        if name != submission.label || status != submission.message {
+            ui::reveal(
+                row,
+                "Submission",
+                &format!("{}\n{}", submission.label, submission.message),
+            );
+        }
+        let left = Line::from(vec![
+            Span::styled(
+                format!("{} ", submission.tone.glyph(self.motion.epoch, now)),
+                Style::new().fg(submission.tone.color()).bold(),
+            ),
+            Span::styled(name, Style::new().fg(name_color)),
+        ]);
+        let right = Line::from(vec![
+            Span::styled(status, Style::new().fg(status_color)),
+            Span::styled(clock, Style::new().fg(theme::faint())),
+        ]);
+        ui::row(frame, row, left, right);
+    }
+
     /// The console: a segment in the mode's colour, the latest message, and
-    /// this mode's keys on the right. Space goes first to the help key (so
-    /// help is always one keystroke away), then to the message, and only
-    /// what is left to the other keys, which give way from the right.
+    /// on the right help, with the way out of typing beside it.
     pub(in crate::helper) fn draw_console(&mut self, frame: &mut Frame, row: Rect, now: Instant) {
         ui::fill(frame, row, theme::surface());
         let (mode, mode_rgb) = self.mode_badge();
@@ -413,11 +434,10 @@ impl Helper {
         let prefix: usize = left.iter().map(Span::width).sum();
         let room = (row.width as usize).saturating_sub(prefix + ui::GUTTER as usize);
 
-        // 1. Help, and the way out of typing.
         let anchor = self.console_anchor();
         let anchor = fit_keys(&anchor, room);
-        let anchor_width = keys_width(anchor);
-        // 2. The message, up to whatever the help key leaves.
+        let anchor_width = keys_width(anchor, ui::BUTTON_GAP);
+        // The message has whatever the buttons leave.
         let message_room = room.saturating_sub(anchor_width + 2);
         let (message, elapsed) = self.status.line(message_room, self.motion.epoch, now);
         let mut message_width = message.width();
@@ -445,19 +465,13 @@ impl Helper {
             left.push(Span::raw("  "));
             left.extend(elapsed.spans);
         }
-        // 3. The other keys, in what is left.
-        let keys_room = message_room.saturating_sub(message_width + 3);
-        let keys = self.console_keys();
-        let mut shown = fit_keys(&keys, keys_room).to_vec();
-        shown.extend(anchor);
 
-        let right = keys_width(&shown) as u16;
         let inner = Rect {
             width: row.width.saturating_sub(ui::GUTTER),
             ..row
         };
         let left_area = Rect {
-            width: inner.width.saturating_sub(right),
+            width: inner.width.saturating_sub(anchor_width as u16),
             ..inner
         };
         let keys_area = Rect {
@@ -466,7 +480,7 @@ impl Helper {
             ..inner
         };
         frame.render_widget(Line::from(left), left_area);
-        draw_keys(frame, keys_area, &shown);
+        draw_keys(frame, keys_area, anchor, ui::BUTTON_GAP, theme::surface());
         self.text_regions.push(Rect {
             x: row.x + prefix as u16,
             width: message_width as u16,
@@ -525,19 +539,6 @@ impl Helper {
         exit.into_iter().chain(help).collect()
     }
 
-    /// The buttons for what is on screen now, most used first. Help is not
-    /// in the list: the console always shows it on its own. A sheet has its
-    /// own buttons, while typing there is only [`Self::typing_exit`], and
-    /// the keys that move around are in the help.
-    pub(in crate::helper) fn console_keys(&self) -> Vec<(&'static str, &'static str)> {
-        if self.open_sheet().is_some() || self.typing_exit().is_some() {
-            return Vec::new();
-        }
-        let mut keys = self.mode_keys();
-        keys.retain(|(key, _)| ui::hinted_key(key).is_some());
-        keys
-    }
-
     /// How to leave a mode where letters are text.
     fn typing_exit(&self) -> Option<&'static str> {
         // The command line goes on under its list, a step further from Esc.
@@ -569,52 +570,26 @@ impl Helper {
             return vec![("Esc", "close")];
         }
         match self.input_mode {
-            InputMode::Normal if self.running => vec![("Esc", "cancel run")],
-            InputMode::Normal if self.active_problem.is_none() => vec![
-                ("d", "directory"),
-                ("c", "config"),
-                ("m", "messages"),
-                ("n", "what's new"),
-                ("q", "quit"),
-            ],
-            InputMode::Normal
-                if self.tc_list.testcases.is_empty()
-                    && self
-                        .session
-                        .as_ref()
-                        .is_some_and(|s| s.alive && !s.stopping) =>
-            {
-                vec![("Enter", "type"), ("Esc", "stop"), ("r", "restart")]
-            }
             InputMode::Normal => {
-                let mut keys = vec![
-                    ("r", "run"),
-                    ("s", "submit"),
-                    ("e", "edit"),
-                    ("a", "add"),
-                    ("x", "delete"),
-                ];
-                if self.originals_to_restore().is_some() {
-                    keys.push(("o", "originals"));
+                let mut keys = self.action_keys().to_vec();
+                if self.active_problem.is_some() && !self.running && !self.session_waits() {
+                    keys.extend([("e", "edit"), ("x", "delete")]);
+                    if self.originals_to_restore().is_some() {
+                        keys.push(("o", "originals"));
+                    }
                 }
-                keys.extend([
-                    ("d", "directory"),
-                    ("c", "config"),
-                    ("m", "messages"),
-                    ("n", "what's new"),
-                    ("q", "quit"),
-                ]);
+                keys.extend(GENERAL_KEYS);
                 keys
             }
             InputMode::Editing if self.adding_case => {
                 vec![("Tab", "input ⇄ expected"), ("Esc", "save")]
             }
             InputMode::Editing => vec![("Tab/⇧Tab", "pane"), ("Esc", "save")],
-            InputMode::DeleteSelect => vec![
-                ("Tab/⇧Tab", "select"),
-                ("Enter", "confirm"),
-                ("Esc", "cancel"),
-            ],
+            InputMode::DeleteSelect => {
+                let mut keys = vec![("Tab/⇧Tab", "select")];
+                keys.extend(DELETE_KEYS);
+                keys
+            }
             InputMode::ConfirmDelete => vec![("Enter", "delete"), ("Esc", "back")],
             InputMode::ConfirmRevert => vec![("Enter", "replace"), ("Esc", "keep")],
             InputMode::Directory if self.dir_terminal.removal().is_some() => {
@@ -647,36 +622,67 @@ impl Helper {
     }
 }
 
-/// A row's text area: the 2-cell inset every row in the frame shares.
-fn inset(row: Rect) -> Rect {
-    Rect {
-        x: row.x + ui::GUTTER,
-        width: row.width.saturating_sub(ui::GUTTER * 2),
-        ..row
-    }
-}
-
 fn button_width(key: &str, label: &str) -> u16 {
     ui::hinted_key(key).map_or(0, |key| ui::button_width(key.code, label))
 }
 
 /// The cells `pairs` take as a row of buttons.
-fn keys_width(pairs: &[(&str, &str)]) -> usize {
+fn keys_width(pairs: &[(&str, &str)], gap: u16) -> usize {
     let buttons = pairs.iter().map(|(key, label)| button_width(key, label));
-    let gaps = pairs.len().saturating_sub(1) * ui::BUTTON_GAP as usize;
+    let gaps = pairs.len().saturating_sub(1) * gap as usize;
     buttons.map(usize::from).sum::<usize>() + gaps
 }
 
 /// The keys that fit in `width`: they drop from the right, and there may be
 /// none left.
 fn fit_keys<'a, 'b>(pairs: &'a [(&'b str, &'b str)], width: usize) -> &'a [(&'b str, &'b str)] {
-    let fits = |count: &usize| keys_width(&pairs[..*count]) <= width;
+    let fits = |count: &usize| keys_width(&pairs[..*count], ui::BUTTON_GAP) <= width;
     let count = (0..=pairs.len()).rev().find(fits).unwrap_or(0);
     &pairs[..count]
 }
 
-/// `[run]  [submit]`, each pressing its key.
-fn draw_keys(frame: &mut Frame, row: Rect, pairs: &[(&str, &str)]) {
+/// The widest set of buttons the action row can have.
+pub(in crate::helper) fn widest_actions() -> u16 {
+    [
+        CASE_KEYS,
+        EMPTY_KEYS,
+        RUNNING_KEYS,
+        SESSION_KEYS,
+        DELETE_KEYS,
+    ]
+    .into_iter()
+    .map(|keys| keys_width(keys, ACTION_GAP) as u16)
+    .max()
+    .unwrap_or(0)
+}
+
+/// The cells a submission takes when nothing of it is cut.
+fn submission_width(submission: &Submission) -> usize {
+    let clock = if submission.done() {
+        0
+    } else {
+        COLUMN_GAP + CLOCK_WIDTH
+    };
+    GLYPH_WIDTH + submission.label.width() + COLUMN_GAP + submission.message.width() + clock
+}
+
+/// `0.4 s`, `12 s`, and from a minute on `2 m`: never more than the clock's
+/// cells.
+fn format_clock(elapsed: Duration) -> String {
+    match elapsed.as_secs() / 60 {
+        0 => format_elapsed(elapsed),
+        minutes => format!("{minutes} m"),
+    }
+}
+
+/// `[run]  [submit]`, `gap` cells apart, each pressing its key.
+fn draw_keys(
+    frame: &mut Frame,
+    row: Rect,
+    pairs: &[(&str, &str)],
+    gap: u16,
+    ground: ratatui::style::Color,
+) {
     let mut x = row.x;
     for (key, label) in pairs {
         let area = Rect {
@@ -686,9 +692,9 @@ fn draw_keys(frame: &mut Frame, row: Rect, pairs: &[(&str, &str)]) {
         }
         .intersection(row);
         if let Some(press) = ui::hinted_key(key) {
-            ui::button_at(frame, area, press, label, None);
+            ui::button_at(frame, area, press, label, None, ground);
         }
-        x += area.width + ui::BUTTON_GAP;
+        x += area.width + gap;
     }
 }
 
@@ -723,7 +729,7 @@ mod tests {
         let pairs = [("r", "run"), ("s", "submit"), ("e", "edit")];
         // "[run]  [submit]"
         assert_eq!(fit_keys(&pairs, 200), pairs);
-        assert_eq!(keys_width(&pairs[..2]), 15);
+        assert_eq!(keys_width(&pairs[..2], ui::BUTTON_GAP), 15);
         assert_eq!(fit_keys(&pairs, 15), &pairs[..2]);
         assert_eq!(fit_keys(&pairs, 14), &pairs[..1]);
         assert!(fit_keys(&pairs, 4).is_empty());

@@ -60,9 +60,12 @@ pub fn spawn_runner(main_tx: Sender<PassingCommand>, fs_ops: FsOps) -> Sender<Ru
             match command {
                 RunnerCommand::RunCode {
                     problem,
+                    only,
                     run_id,
                     cancel,
-                } => run_streaming(&problem, run_id, &fs_ops, &main_tx, &mut cache, &cancel),
+                } => run_streaming(
+                    &problem, only, run_id, &fs_ops, &main_tx, &mut cache, &cancel,
+                ),
                 RunnerCommand::Interact {
                     problem,
                     session_id,
@@ -88,9 +91,11 @@ pub fn spawn_runner(main_tx: Sender<PassingCommand>, fs_ops: FsOps) -> Sender<Ru
 }
 
 /// Compiles once (when the source or flags changed), then streams every verdict
-/// to the UI as soon as the case finishes.
+/// to the UI as soon as the case finishes. With `only`, the others are neither
+/// run nor reported; a case keeps its own index either way.
 fn run_streaming(
     problem: &ActiveProblem,
+    only: Option<usize>,
     run_id: u64,
     fs_ops: &FsOps,
     tx: &Sender<PassingCommand>,
@@ -104,6 +109,7 @@ fn run_streaming(
         .clone()
         .unwrap_or_else(|| config.checker.clone());
     let case_count = problem.test_cases.len().max(1);
+    let wanted = |index: &usize| only.is_none_or(|only| only == *index);
     let started = Instant::now();
     let cancelled = || cancel.load(Ordering::SeqCst);
     let finish = || {
@@ -139,7 +145,7 @@ fn run_streaming(
 
     match compile(problem, &toolchain, fs_ops, cache, cancel) {
         Err(error) => {
-            for index in 0..case_count {
+            for index in (0..case_count).filter(wanted) {
                 let sent = tx.send(PassingCommand::ToHelper(HelperCommand::CaseResult {
                     run_id,
                     index,
@@ -167,7 +173,8 @@ fn run_streaming(
     let (program, args) = toolchain.language.run_cmd(&problem.code_file, &binary_path);
     let time_limit = Duration::from_millis(config.time_limit_ms(problem));
 
-    for (index, tc) in problem.test_cases.iter().enumerate() {
+    let cases = problem.test_cases.iter().enumerate();
+    for (index, tc) in cases.filter(|(index, _)| wanted(index)) {
         if cancelled() {
             finish();
             return;
@@ -254,6 +261,7 @@ mod tests {
         runner_tx
             .send(RunnerCommand::RunCode {
                 problem,
+                only: None,
                 run_id: 7,
                 cancel: Arc::new(AtomicBool::new(false)),
             })
@@ -335,6 +343,7 @@ mod tests {
         runner_tx
             .send(RunnerCommand::RunCode {
                 problem,
+                only: None,
                 run_id: 9,
                 cancel: cancel.clone(),
             })
@@ -400,6 +409,7 @@ mod tests {
         runner_tx
             .send(RunnerCommand::RunCode {
                 problem,
+                only: None,
                 run_id: 1,
                 cancel: Arc::new(AtomicBool::new(false)),
             })

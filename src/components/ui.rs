@@ -19,7 +19,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::theme;
+use super::{icons, theme};
 
 /// Horizontal page gutter.
 pub const GUTTER: u16 = 2;
@@ -225,7 +225,7 @@ const BUTTON_ROWS: u16 = 2;
 
 /// A sheet: it rises from the console over the full width of `area`, the
 /// screen between the header and the console, `body_rows` tall if there is
-/// room. It wears the footer's colour under a rule. What it does not cover
+/// room. It wears the console's colour under a rule. What it does not cover
 /// steps back.
 ///
 /// This one is for reading and settings, so all it has is a way out, where a
@@ -306,7 +306,7 @@ pub fn button(
         height: 1,
         ..row
     };
-    button_at(frame, area, code.into(), label, tone);
+    button_at(frame, area, code.into(), label, tone, theme::surface());
     area
 }
 
@@ -330,14 +330,15 @@ fn key_hint(code: KeyCode, label: &str) -> &'static str {
 }
 
 /// `[label key]`: every button is quiet text, in `tone` when it is the main
-/// one, and gets a ground only under the pointer. Its key is dimmer than
-/// the label, or marked in it when it is part of it.
+/// one, on `ground`, and gets one of its own only under the pointer. Its key
+/// is dimmer than the label, or marked in it when it is part of it.
 pub fn button_at(
     frame: &mut Frame,
     area: Rect,
     press: KeyEvent,
     label: &str,
     tone: Option<theme::Rgb>,
+    ground: Color,
 ) {
     let lit = hovered(area);
     let p = theme::p();
@@ -377,7 +378,7 @@ pub fn button_at(
     }
     // Over whatever is there, such as a long title.
     frame.render_widget(Clear, area);
-    fill(frame, area, theme::surface());
+    fill(frame, area, ground);
     let line = Line::from(vec![
         Span::styled("[", brackets),
         Span::styled(before.to_string(), style),
@@ -469,6 +470,36 @@ pub enum Press {
     Key(KeyEvent),
     /// An entry of the directory list, by its index, types its path.
     Entry(usize),
+    /// An icon of a test case, by its index, acts on that case alone.
+    Case(usize, CaseAction),
+}
+
+/// What the icons after a case's number do, in the order they are drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaseAction {
+    Run,
+    Edit,
+    Delete,
+}
+
+impl CaseAction {
+    pub const ALL: [CaseAction; 3] = [CaseAction::Run, CaseAction::Edit, CaseAction::Delete];
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            CaseAction::Run => icons::RUN,
+            CaseAction::Edit => icons::EDIT,
+            CaseAction::Delete => icons::DELETE,
+        }
+    }
+
+    /// Its colour under the pointer.
+    pub fn color(self) -> Color {
+        match self {
+            CaseAction::Run | CaseAction::Edit => theme::accent(),
+            CaseAction::Delete => theme::error(),
+        }
+    }
 }
 
 // Rebuilt every frame, like the cut text above.
@@ -491,6 +522,20 @@ pub fn press_area(area: Rect, key: impl Into<KeyEvent>) {
 /// A click on `area` chooses entry `index` of the directory list.
 pub fn entry_area(area: Rect, index: usize) {
     add_press(area, Press::Entry(index));
+}
+
+/// A click on `area` does `action` to test case `index`.
+pub fn case_area(area: Rect, index: usize, action: CaseAction) {
+    add_press(area, Press::Case(index, action));
+}
+
+/// Something is drawn over `area`: what it touches can't be pressed.
+pub fn cover_press_areas(area: Rect) {
+    PRESS_AREAS.with(|areas| {
+        areas
+            .borrow_mut()
+            .retain(|(under, _)| !under.intersects(area))
+    });
 }
 
 fn add_press(area: Rect, press: Press) {

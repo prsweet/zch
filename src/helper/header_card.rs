@@ -298,6 +298,7 @@ impl Helper {
         };
         frame.render_widget(ratatui::widgets::Clear, area);
         ui::fill(frame, area, theme::card());
+        ui::cover_press_areas(area);
         // The header's rule is lit along the card.
         ui::light_rule(frame, area, y, theme::accent());
 

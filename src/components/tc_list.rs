@@ -3,7 +3,7 @@ use ratatui::{
     buffer::Buffer,
     crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
     layout::{Margin, Position, Rect},
-    style::Modifier,
+    style::{Modifier, Style},
     widgets::{ScrollbarOrientation, ScrollbarState},
 };
 
@@ -20,6 +20,10 @@ pub struct ListLook {
     /// `Some` while a run is active: the case running now, if any (`None`
     /// while compiling).
     pub running: Option<Option<usize>>,
+    /// The one case of a run that leaves all others alone.
+    pub only: Option<usize>,
+    /// Whether the cases show their icons.
+    pub icons: bool,
     pub epoch: Instant,
     pub now: Instant,
 }
@@ -29,6 +33,8 @@ impl ListLook {
     pub fn idle(now: Instant) -> Self {
         Self {
             running: None,
+            only: None,
+            icons: true,
             epoch: now,
             now,
         }
@@ -106,9 +112,10 @@ impl TestCaseList {
             .sum()
     }
 
-    pub fn focus_first(&mut self) {
-        if !self.testcases.is_empty() {
-            self.active_area = 0;
+    /// Puts the cursor in the input box of case `index`.
+    pub fn focus_case(&mut self, index: usize) {
+        if index < self.testcases.len() {
+            self.active_area = index;
             self.active_box = ActiveBox::Input;
             self.manual_scroll = false;
             self.update_scroll();
@@ -229,6 +236,13 @@ impl TestCaseList {
                 ActiveBox::None
             };
             let state = match look.running {
+                Some(_) if look.only.is_some() => {
+                    if look.only == Some(idx) {
+                        RunState::Running
+                    } else {
+                        RunState::Idle
+                    }
+                }
                 Some(running) if running == Some(idx) => RunState::Running,
                 Some(_) if matches!(tc.verdict, CaseVerdict::Pending) => RunState::Queued,
                 _ => RunState::Idle,
@@ -238,6 +252,7 @@ impl TestCaseList {
                 focus: case_focus,
                 active_box,
                 state,
+                icons: look.icons,
                 epoch: look.epoch,
                 now: look.now,
             };
@@ -267,6 +282,18 @@ impl TestCaseList {
                 }
             }
             tc.relocate_hit_areas(dest_x as i32, dest_y as i32 - clip_top as i32, visible_area);
+            // Only now is it known where the icons are, and which of them
+            // are on screen.
+            for (area, action) in tc.icon_areas.into_iter().zip(ui::CaseAction::ALL) {
+                if area.is_empty() {
+                    continue;
+                }
+                if ui::hovered(area) {
+                    let lit = Style::new().fg(action.color()).bg(ui::hover());
+                    frame.buffer_mut().set_style(area, lit);
+                }
+                ui::case_area(area, idx, action);
+            }
             current_row = tc_bottom;
         }
 

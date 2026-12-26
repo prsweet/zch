@@ -1,35 +1,39 @@
 //! Everything zch draws.
 //!
-//! Full layout (default):
+//! Full layout (default); `R E D` are a case's run, edit and delete icons:
 //! ```text
 //!   zch  v3.2.0                                      ● E_Prime_Destruction    ┐ header
 //!                                                                             │ (surface)
 //!   ~ › cp › round912                                                         ┘
 //! ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────  progress
 //!
-//!   01 ▸ accepted                                               4 ms · 3.1 MB
-//! ▎ 02 ▾ wrong answer                                           9 ms · 3.0 MB
-//!     in 5
-//!    exp 10                          │ got 0
-//! ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
-//!   Submissions                                            1 judging · 0 done
-//!   ⠹ E_Prime_Destruction   running on test 4                          12 s
+//! ▎ 01  R  E  D               accepted                          4 ms · 3.1 MB +
 //!
-//!  NORMAL  1 of 3 failed · 1.24 s           [run]  [submit]  [help]  console
+//! ▎ 02  R  E  D             wrong answer                        9 ms · 3.0 MB -
+//! ▎     5
+//! ▎     10                          │ 0
+//!
+//!                                    ⠹ E_Prime_Destruction  running on test 4   12 s
+//!   [run all] [submit] [add]         ✓ D_Separate_Lily                  accepted     actions
+//!
+//!  NORMAL  1 of 3 failed · 1.24 s                                     [help]   console
 //! ```
 //!
 //! Compact layout (`compact` on in the config sheet) puts the wordmark, folder
-//! path and problem on one header row and drops the blank row under the
-//! submissions; the cases keep the same spacing in both.
+//! path and problem on one header row and drops the blank row above the
+//! console; the cases keep the same spacing in both.
 //! ```text
 //!   zch   ~ › cp › round912                          ● E_Prime_Destruction     header
 //! ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────  progress
 //!   ...
-//! ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
-//!   Submissions                                            1 judging · 0 done
-//!   ⠹ E_Prime_Destruction   running on test 4                          12 s
-//!  NORMAL  1 of 3 failed · 1.24 s           [run]  [submit]  [help]  console
+//!
+//!                                    ⠹ E_Prime_Destruction  running on test 4   12 s
+//!   [run all] [submit] [add]         ✓ D_Separate_Lily                  accepted     actions
+//!  NORMAL  1 of 3 failed · 1.24 s                                     [help]   console
 //! ```
+//!
+//! In a narrow window the submissions have rows of their own above the
+//! buttons. Before the first problem there is only the console.
 //!
 //! One column that only gets narrower. Each layout's minimum size is what
 //! the splash needs inside its chrome, so nothing is ever drawn half-clipped;
@@ -37,7 +41,7 @@
 //!
 //! | module    | draws                                                 |
 //! |-----------|-------------------------------------------------------|
-//! | `chrome`  | header, progress rule, submissions, console           |
+//! | `chrome`  | header, progress rule, submissions, buttons, console  |
 //! | `session` | the interactive transcript                            |
 //! | `sheets`  | help, messages, the directory list, the pane viewer…  |
 //! | `motion`  | transition state shared by all of them                |
@@ -69,9 +73,7 @@ use crate::components::{
 /// The row above the header's content. The one below it holds the rule too.
 /// Both are an eighth short of a full row.
 const HEADER_PAD: u16 = 1;
-/// Blank rows between the progress rule and the body. Below the body there
-/// is none: the footer rule sits at the bottom of its own row, so that row
-/// already reads as the gap.
+/// Blank rows above and below the body.
 const BODY_GAP: u16 = 1;
 
 /// The numbers that differ between the full and compact frame layouts.
@@ -81,7 +83,7 @@ pub(super) struct FrameLayout {
     /// The app bar and the gap under it, above the folder row. At 0 the two
     /// share one row.
     pub(super) app_bar_rows: u16,
-    /// Blank rows between the submissions, when there are any, and the console.
+    /// Blank rows between the action row, when there is one, and the console.
     pub(super) footer_pad: u16,
 }
 
@@ -90,8 +92,8 @@ pub(super) const FULL: FrameLayout = FrameLayout {
     footer_pad: 1,
 };
 
-/// Compact keeps the slim one-line header and drops the blank row under the
-/// submissions.
+/// Compact keeps the slim one-line header and drops the blank row above the
+/// console.
 pub(super) const COMPACT: FrameLayout = FrameLayout {
     app_bar_rows: 0,
     footer_pad: 0,
@@ -107,9 +109,11 @@ impl FrameLayout {
         HEADER_PAD + self.app_bar_rows + 1
     }
 
-    /// The header, rule and gap above the body; rule and console below it.
+    /// The header, rule and gap above the splash; a gap and the console below
+    /// it. With a problem there is an action row too, but the cases need less
+    /// than the splash.
     const fn chrome_rows(self) -> u16 {
-        self.header_rows() + BODY_GAP + 3
+        self.header_rows() + 1 + BODY_GAP + BODY_GAP + 1
     }
 
     /// The smallest terminal height this layout draws without clipping.
@@ -120,64 +124,100 @@ impl FrameLayout {
 
 const MIN_WIDTH: u16 = splash::MIN_WIDTH;
 
+/// The fewest cells the submissions take beside the buttons; with less they
+/// get rows of their own.
+const SUBMISSIONS_MIN: u16 = 30;
+/// Blank cells between the buttons and the submissions beside them.
+const SUBMISSIONS_GAP: u16 = 2;
+/// Rows the cases keep before any submission shows.
+const BODY_MIN: u16 = 4;
+
+/// Whether a screen `width` cells wide has the submissions above the buttons
+/// instead of beside them. The widest buttons decide, so a mode never moves
+/// them.
+fn stacked(width: u16) -> bool {
+    width < ui::GUTTER * 2 + chrome::widest_actions() + SUBMISSIONS_GAP + SUBMISSIONS_MIN
+}
+
+/// What the rows between the cases and the console have to hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Bottom {
+    /// The cells the buttons take; `None` when there is no action row.
+    actions: Option<u16>,
+    submissions: u16,
+}
+
 /// Where each part of the screen goes this frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Regions {
     header: Rect,
     rule: Rect,
     body: Rect,
-    footer_rule: Rect,
+    /// All the room the submissions have, beside or above the buttons.
     submissions: Rect,
+    /// The row of the buttons, or no rows at all.
+    actions: Rect,
     console: Rect,
 }
 
-/// The frame's geometry for `layout`: its header, the progress rule, the
-/// body, then `submission_rows` under a labelled rule, `layout.footer_pad`
-/// when there are any, and the console on the last row. Submissions give way
-/// before the body does.
-fn regions(area: Rect, layout: FrameLayout, submission_rows: u16) -> Regions {
+/// The frame's geometry for `layout`: its header, the progress rule, the body
+/// and a blank row, then the submissions and the buttons, `layout.footer_pad`,
+/// and the console on the last row. Submissions grow upwards and give way
+/// before the body does; the buttons never move.
+fn regions(area: Rect, layout: FrameLayout, bottom: Bottom) -> Regions {
     let row = |y: u16, height: u16| Rect {
         x: area.x,
         y,
         width: area.width,
         height,
     };
+    let page = |y: u16, height: u16| inset(row(y, height));
     let header = row(area.y, layout.header_rows());
     let rule = row(header.bottom(), 1);
     let body_top = rule.bottom() + BODY_GAP;
     let console = row(area.bottom() - 1, 1);
-    // The footer, bottom up: the console, then the rule right above it.
-    // Submissions open a block between the two: a title row right under
-    // the rule, one row each, and `layout.footer_pad` above the console.
-    // Keep at least a few body rows: submission rows give way first, the
-    // title stays while any row does.
-    // Taken besides them: 4 body rows, the rule, the title row and the
-    // footer pad.
-    let room = console
-        .y
-        .saturating_sub(body_top + 4 + 1 + 1 + layout.footer_pad);
-    let submission_rows = submission_rows.min(room);
-    let (submissions, footer_rule) = if submission_rows > 0 {
-        let block = submission_rows + 1;
-        let submissions = row(console.y - layout.footer_pad - block, block);
-        (submissions, row(submissions.y - 1, 1))
-    } else {
-        (row(console.y, 0), row(console.y - 1, 1))
+
+    let (submissions, actions) = match bottom.actions {
+        None => (page(console.y, 0), page(console.y, 0)),
+        Some(buttons) => {
+            let actions = page(console.y.saturating_sub(layout.footer_pad + 1), 1);
+            // Beside the buttons one row is there anyway.
+            let shared = u16::from(!stacked(area.width));
+            let spare = actions.y.saturating_sub(body_top + BODY_MIN + BODY_GAP);
+            let rows = bottom.submissions.min(spare + shared);
+            let mut room = page(actions.y + shared - rows, rows);
+            if shared > 0 {
+                let taken = buttons + SUBMISSIONS_GAP;
+                room.x += taken;
+                room.width = room.width.saturating_sub(taken);
+            }
+            (room, actions)
+        }
     };
-    let body = Rect {
-        x: area.x + ui::GUTTER,
-        y: body_top,
-        width: area.width.saturating_sub(ui::GUTTER * 2),
-        // Right up to the footer rule's row, which reads as the gap.
-        height: footer_rule.y.saturating_sub(body_top),
+    let footer_top = match submissions.height {
+        0 => actions.y,
+        _ => submissions.y.min(actions.y),
     };
+    let body = page(
+        body_top,
+        footer_top.saturating_sub(BODY_GAP).saturating_sub(body_top),
+    );
     Regions {
         header,
         rule,
         body,
-        footer_rule,
         submissions,
+        actions,
         console,
+    }
+}
+
+/// A row's text area: the 2-cell inset every row in the frame shares.
+fn inset(row: Rect) -> Rect {
+    Rect {
+        x: row.x + ui::GUTTER,
+        width: row.width.saturating_sub(ui::GUTTER * 2),
+        ..row
     }
 }
 
@@ -308,13 +348,18 @@ impl Helper {
         }
         self.motion.progress_at = now;
 
-        let submission_rows = self.submissions.len().min(SUBMISSION_VIEWPORT) as u16;
-        let layout = regions(area, frame_layout, submission_rows);
+        let submissions = self.submissions.len().min(SUBMISSION_VIEWPORT) as u16;
+        let bottom = Bottom {
+            actions: (self.active_problem.is_some() || submissions > 0)
+                .then(|| self.actions_width()),
+            submissions,
+        };
+        let layout = regions(area, frame_layout, bottom);
 
         self.draw_header(frame, layout.header, now);
         self.draw_rule(frame, layout.rule, now);
-        self.draw_footer_rule(frame, layout.footer_rule);
-        self.draw_submissions(frame, layout.submissions, now);
+        self.draw_submissions(frame, layout.submissions, stacked(area.width), now);
+        self.draw_actions(frame, layout.actions);
         self.draw_body(frame, layout.body, now);
 
         // Sheets go on top of everything, one at a time.
@@ -387,6 +432,8 @@ impl Helper {
             };
             let look = ListLook {
                 running: self.running.then_some(self.run_progress.current),
+                only: self.run_progress.only,
+                icons: self.input_mode == InputMode::Normal && self.open_sheet().is_none(),
                 epoch: self.motion.epoch,
                 now,
             };
@@ -433,107 +480,93 @@ fn draw_too_small(frame: &mut Frame, area: Rect, min_height: u16, hint: &str) {
 mod tests {
     use super::*;
 
+    fn bottom(submissions: u16) -> Bottom {
+        Bottom {
+            actions: Some(24),
+            submissions,
+        }
+    }
+
+    const START: Bottom = Bottom {
+        actions: None,
+        submissions: 0,
+    };
+
     #[test]
     fn the_frame_stacks_header_body_and_footer() {
         let area = Rect::new(0, 0, 100, 30);
 
-        // Full layout: app bar and folder on their own rows, a gap under submissions.
-        let r = regions(area, FULL, 0);
+        // Full layout: app bar and folder on their own rows, a gap above the
+        // console.
+        let r = regions(area, FULL, bottom(0));
         assert_eq!(r.header, Rect::new(0, 0, 100, 4));
         assert_eq!(r.rule.y, 4);
         assert_eq!(r.body.y, 6, "one quiet row under the rule");
         assert_eq!(r.console, Rect::new(0, 29, 100, 1));
-        assert_eq!(
-            r.footer_rule.y, 28,
-            "no submissions: the rule sits right on the console"
-        );
-        assert_eq!(
-            r.body.bottom(),
-            r.footer_rule.y,
-            "the body runs right up to the footer rule's row"
-        );
+        assert_eq!(r.actions, Rect::new(2, 27, 96, 1));
+        assert_eq!(r.body.bottom(), 26, "one quiet row above the buttons");
 
-        let r = regions(area, FULL, 2);
+        let r = regions(area, FULL, bottom(3));
+        assert_eq!(r.actions.y, 27, "the buttons stay");
         assert_eq!(
             r.submissions,
-            Rect::new(0, 25, 100, 3),
-            "a title and two rows, above the footer pad"
+            Rect::new(28, 25, 70, 3),
+            "beside the buttons, growing upwards"
         );
-        assert_eq!(r.footer_rule.y, 24, "the title sits right under the rule");
-        assert_eq!(r.submissions.bottom() + 1, r.console.y);
+        assert_eq!(r.body.bottom(), 24);
 
-        // Compact layout: one-line header, submissions touching the console.
-        let r = regions(area, COMPACT, 0);
+        // Compact layout: one-line header, the buttons touch the console.
+        let r = regions(area, COMPACT, bottom(0));
         assert_eq!(r.header, Rect::new(0, 0, 100, 2));
         assert_eq!(r.rule.y, 2);
         assert_eq!(r.body.y, 4, "one quiet row under the rule");
-        assert_eq!(r.console, Rect::new(0, 29, 100, 1));
-        assert_eq!(
-            r.footer_rule.y, 28,
-            "no submissions: the rule sits right on the console"
-        );
-        assert_eq!(
-            r.body.bottom(),
-            r.footer_rule.y,
-            "the body runs right up to the footer rule's row"
-        );
+        assert_eq!(r.actions.y, 28);
+        assert_eq!(r.body.bottom(), 27);
 
-        let r = regions(area, COMPACT, 2);
-        assert_eq!(
-            r.submissions,
-            Rect::new(0, 26, 100, 3),
-            "a title and two rows"
-        );
-        assert_eq!(r.footer_rule.y, 25, "the title sits right under the rule");
-        assert_eq!(r.submissions.bottom(), r.console.y);
+        // Before the first problem there is only the console.
+        for layout in [FULL, COMPACT] {
+            let r = regions(area, layout, START);
+            assert!(r.actions.is_empty() && r.submissions.is_empty());
+            assert_eq!(r.body.bottom() + 1, r.console.y, "{layout:?}");
+        }
     }
 
     #[test]
-    fn the_header_rows_follow_the_layout() {
-        let full = regions(Rect::new(0, 0, 60, 30), FULL, 2);
-        assert_eq!(full.header.height, 4, "top pad, app bar, gap, folder");
-        assert_eq!(full.rule.y, 4, "the rule is in the padding below it");
-        assert_eq!(full.body.y, 6, "a blank row above the cases");
-        assert_eq!(
-            full.body.bottom(),
-            full.footer_rule.y,
-            "and the rule's own row below"
-        );
-        assert_eq!(full.footer_rule.bottom(), full.submissions.y);
-        assert_eq!(full.submissions.bottom() + 1, full.console.y);
-
-        let compact = regions(Rect::new(0, 0, 60, 30), COMPACT, 2);
-        assert_eq!(compact.header.height, 2, "one row and the padding above it");
-        assert_eq!(compact.rule.y, 2, "the rule is in the padding below it");
-        assert_eq!(compact.body.y, 4, "a blank row above the cases");
-        assert_eq!(
-            compact.body.bottom(),
-            compact.footer_rule.y,
-            "and the rule's own row below"
-        );
-        assert_eq!(compact.footer_rule.bottom(), compact.submissions.y);
-        assert_eq!(compact.submissions.bottom(), compact.console.y);
-
+    fn narrow_screens_stack_the_submissions_on_the_buttons() {
+        let at = 4 + 29 + 2 + 30;
+        assert!(!stacked(at) && stacked(at - 1));
         for layout in [FULL, COMPACT] {
-            let tight = regions(Rect::new(0, 0, 60, 12 + layout.app_bar_rows), layout, 4);
-            assert!(tight.body.height >= 4, "{layout:?}: {tight:?}");
+            let r = regions(Rect::new(0, 0, at - 1, 30), layout, bottom(2));
+            assert_eq!(r.submissions.bottom(), r.actions.y, "{layout:?}");
+            assert_eq!(r.submissions.height, 2);
+            assert_eq!(r.submissions.x, r.actions.x);
+            assert_eq!(r.submissions.width, r.actions.width);
+            assert_eq!(r.body.bottom() + 1, r.submissions.y);
         }
     }
 
     #[test]
     fn submissions_give_way_before_the_body() {
         for layout in [FULL, COMPACT] {
-            let r = regions(Rect::new(0, 0, 100, 30), layout, 4);
-            assert_eq!(r.submissions.height, 5, "a title and four rows");
-
-            let height = 14 + layout.app_bar_rows + layout.footer_pad;
-            let tight = regions(Rect::new(0, 0, 100, height), layout, 4);
-            assert!(tight.body.height >= 4, "{layout:?}: {tight:?}");
-            assert!(tight.submissions.height < 5, "{layout:?}: {tight:?}");
-            assert!(
-                tight.submissions.height >= 2,
-                "{layout:?}: the title stays with a row: {tight:?}"
-            );
+            for (width, least) in [(100, 1), (60, 0)] {
+                let mut last = 4;
+                for height in (0..30).rev() {
+                    // Header, rule, gap, 4 rows of cases, gap, buttons, pad
+                    // and console.
+                    if height < layout.header_rows() + 9 + layout.footer_pad {
+                        break;
+                    }
+                    let r = regions(Rect::new(0, 0, width, height), layout, bottom(4));
+                    assert!(r.body.height >= 4, "{layout:?}: {r:?}");
+                    assert!(r.submissions.height <= last);
+                    assert!(
+                        r.submissions.height == 4 || r.body.height == 4,
+                        "only as many go as have to: {r:?}"
+                    );
+                    last = r.submissions.height;
+                }
+                assert_eq!(last, least, "down to the button row");
+            }
         }
     }
 
@@ -542,7 +575,11 @@ mod tests {
         assert_eq!(FULL.min_height(), 21);
         assert_eq!(COMPACT.min_height(), 19);
         for layout in [FULL, COMPACT] {
-            let r = regions(Rect::new(0, 0, MIN_WIDTH, layout.min_height()), layout, 0);
+            let r = regions(
+                Rect::new(0, 0, MIN_WIDTH, layout.min_height()),
+                layout,
+                START,
+            );
             assert!(r.body.height >= splash::MIN_HEIGHT, "{layout:?}: {r:?}");
             assert!(r.body.width + ui::GUTTER * 2 >= splash::MIN_WIDTH);
         }

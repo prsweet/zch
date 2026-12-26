@@ -315,6 +315,7 @@ mod tests {
             runner_tx
                 .send(RunnerCommand::RunCode {
                     problem: problem.clone(),
+                    only: None,
                     run_id,
                     cancel: Arc::new(AtomicBool::new(false)),
                 })
@@ -393,6 +394,7 @@ mod tests {
             runner_tx
                 .send(RunnerCommand::RunCode {
                     problem: problem.clone(),
+                    only: None,
                     run_id,
                     cancel: Arc::new(AtomicBool::new(false)),
                 })
@@ -470,6 +472,7 @@ mod tests {
             runner_tx
                 .send(RunnerCommand::RunCode {
                     problem: problem.clone(),
+                    only: None,
                     run_id,
                     cancel: Arc::new(AtomicBool::new(false)),
                 })

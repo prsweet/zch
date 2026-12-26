@@ -9,18 +9,22 @@
 - A problem you already have in another folder starts from its original samples when you open its file.
 - `zch sync [folder]` finds your cases again after a folder was moved or renamed, and converts cases saved by older versions.
 - `zch send` for the file that is already open keeps unsaved edits and the verdicts on screen, and `zch send r` runs what is on screen.
-- Two layouts: full (the default) keeps the app bar and folder path on their own rows with a blank row under the submissions, and compact is switched on with `compact` in the config sheet (`c`), previewed live. The cases keep the same spacing in both.
-- In compact layout, the header is one line: the folder next to `zch`, and the problem on the right. The footer is a row shorter too, with no blank row under the submissions. The version stays in the full header and on the `n` sheet.
+- Every test case has three icons after its number: run, edit and delete. Each acts on that case alone, and `r`, `e` and `x` work as before.
+- A single case can run on its own; the others keep their verdict, output and time. The submit dialog counts it only while the source is the one of the last full run, and it no longer says that all cases passed when one has no verdict.
+- The bottom of the screen has no line and no title any more. A row above the console has the buttons `[run all]`, `[submit]` and `[add]` on the left and the submissions on the right, in a narrow window on rows of their own. Finished submissions are quieter.
+- The console is one row with the mode, the message and `[help]`. The actions without a button are in the help, also during a run or an interactive session.
+- Two layouts: full (the default) keeps the app bar and folder path on their own rows with a blank row above the console, and compact is switched on with `compact` in the config sheet (`c`), previewed live. The cases keep the same spacing in both.
+- In compact layout, the header is one line: the folder next to `zch`, and the problem on the right. The bottom is a row shorter too, with no blank row above the console. The version stays in the full header and on the `n` sheet.
 - Rest the pointer on the folder or the problem name in the header to see it in full, and click to copy it.
 - Dialogs rise from the bottom bar over the full width, so the header and, for the short ones, your cases stay in view.
-- Dialogs work with the mouse alone: buttons to answer a question, arrows and fields in the config, `×` to remove a flag. The footer has buttons too, and the keys are in the help (`Ctrl-H`).
+- Dialogs work with the mouse alone: buttons to answer a question, arrows and fields in the config, `×` to remove a flag. The keys are in the help (`Ctrl-H`), whose lines can be clicked.
 - The header is one row shorter than in 3.2.0: the rule sits in the padding row under the folder, giving the cases one more row (compact drops two more).
-- The lines above and below the cases touch the header and footer, with no gap between.
+- The line above the cases touches the header, with no gap between.
 - If the config can't be saved, the previewed theme and layout go back to the saved ones.
 - In the directory console (`d`), `ls` and `Tab` open what they find as a list over the cases: click a folder to put its path in the command line. Messages go to the bottom console, and a command that failed stays to be corrected.
 - The directory console takes `cd ~`, `ls [-a] [folder]`, and names with spaces in quotes or with `\ `, in `rm` too. `rm` also refuses the folders above your home folder.
-- Dialogs use only their own colour, the one of the mode in the footer.
-- Below the cases there is now one blank row before the footer, the same as above them, so each layout needs one row less: `48 × 21` full, `48 × 19` compact.
+- Dialogs use only their own colour, the one of the mode in the console.
+- Below the cases there is one blank row, the same as above them. The smallest window is `48 × 21` in the full layout and `48 × 19` in compact.
 - Codeforces submissions only follow the tab zch opened, catch post-submit errors, CAPTCHAs and shared-problem rows, and stop with the tab left open if no submission appears within about 40 seconds.
 
 ## 3.2.0

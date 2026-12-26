@@ -145,7 +145,7 @@ const THEME_FIELD: usize = 2;
 const COMPACT_FIELD: usize = 3;
 const EDITOR_FIELD: usize = 4;
 
-/// The colour the config sheet and its footer badge share.
+/// The colour the config sheet and its console badge share.
 fn sheet_tone() -> theme::Rgb {
     theme::p().warning
 }

@@ -21,6 +21,11 @@ impl Helper {
     }
 
     pub fn cmd_edit(&mut self) -> bool {
+        self.edit_case(0)
+    }
+
+    /// Starts editing in the input box of case `index`.
+    pub(super) fn edit_case(&mut self, index: usize) -> bool {
         if self.active_problem.is_none() {
             self.status.warn(RunRefusal::NoProblem.message());
             return false;
@@ -33,7 +38,7 @@ impl Helper {
         self.cancel_run();
         self.input_mode = InputMode::Editing;
         self.adding_case = false;
-        self.tc_list.focus_first();
+        self.tc_list.focus_case(index);
         self.expand_all_cases();
         true
     }
@@ -54,6 +59,14 @@ impl Helper {
             .min(self.tc_list.testcases.len() - 1);
         self.tc_list.update_scroll();
         self.input_mode = InputMode::DeleteSelect;
+    }
+
+    /// Asks about case `index` right away, without picking one first.
+    pub(super) fn ask_delete_case(&mut self, index: usize) {
+        self.cancel_run();
+        self.tc_list.active_area = index;
+        self.delete_asked_from = InputMode::Normal;
+        self.input_mode = InputMode::ConfirmDelete;
     }
 
     /// Moves the delete selection by one case, wrapping around.

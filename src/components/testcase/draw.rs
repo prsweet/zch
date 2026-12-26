@@ -9,16 +9,17 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph, Widget},
 };
 use ratatui_textarea::TextArea;
+use unicode_width::UnicodeWidthStr;
 
 use super::{
     ActiveBox, CaseFocus, CaseVerdict, CaseView, RunState, TestCase,
     layout::{
-        BOX_EDGE, BOX_FRAME_ROWS, BOX_GAP, BOX_PAD_X, CARD_GAP, CARD_PAD_RIGHT, COLUMN_GAP,
-        HEADER_GAP, HEADER_ROWS, LABEL_COLUMN, LABEL_START, text_area,
+        BOX_EDGE, BOX_FRAME_ROWS, BOX_GAP, BOX_PAD_X, CARD_GAP, CARD_PAD_RIGHT, HEADER_GAP,
+        HEADER_ROWS, ICON_GAP, ICON_WIDTH, LABEL_COLUMN, LABEL_START, text_area,
     },
     output::{pane_lines, pane_lines_cut},
 };
-use crate::components::{icons, motion, status, theme, ui};
+use crate::components::{icons, motion, status, theme, ui, ui::CaseAction};
 
 /// The glyphs of a pane's left edge and floor.
 const FRAME: ratatui::widgets::BorderType = ratatui::widgets::BorderType::QuadrantInside;
@@ -28,12 +29,13 @@ impl TestCase {
     /// content starts on the row right below the header:
     ///
     /// ```text
-    /// ▎ 02 ▾ wrong answer                              9 ms · 3.0 MB
+    /// ▎ 02  R  E  D       wrong answer               9 ms · 3.0 MB -
     ///    in  5
     ///        6
     ///    exp  10                       ░ 0 ░░░░░░░░░░   (got: a tinted panel)
     /// ```
     ///
+    /// R, E and D are the run, edit and delete icons.
     /// The rail marks focus only (selected, editing, delete target); the
     /// verdict is a word in its colour, which colours in as it arrives.
     pub fn draw_tc(&mut self, buf: &mut Buffer, area: Rect, view: &CaseView) {
@@ -44,6 +46,7 @@ impl TestCase {
         self.expected_box.rect = Rect::default();
         self.got_box.rect = Rect::default();
         self.text_areas = [Rect::default(); 3];
+        self.icon_areas = [Rect::default(); 3];
         if area.width < 12 || area.height == 0 {
             return;
         }
@@ -169,7 +172,7 @@ impl TestCase {
         }
     }
 
-    fn draw_header(&self, buf: &mut Buffer, row: Rect, view: &CaseView) {
+    fn draw_header(&mut self, buf: &mut Buffer, row: Rect, view: &CaseView) {
         let number_style = match view.focus {
             CaseFocus::Delete => Style::new().fg(theme::error()).bold(),
             CaseFocus::Edit => Style::new().fg(theme::text()).bold(),
@@ -181,8 +184,6 @@ impl TestCase {
             icons::EXPANDED
         };
         let compact = row.width < 56;
-        // The number is right-aligned to the label column (`01`, `in`, `exp`
-        // end on the same cell) and the verdict starts where the boxes do.
         let number = format!("{:02}", view.number);
         let left = Span::styled(
             format!("{number:>width$}", width = LABEL_COLUMN as usize),
@@ -214,6 +215,20 @@ impl TestCase {
             }
         }
 
+        let verdict = Line::from(verdict_spans);
+        let width = verdict.width() as u16;
+
+        let region = Rect {
+            x: row.x + LABEL_START,
+            // Ends where the boxes do.
+            width: row.width.saturating_sub(LABEL_START + CARD_PAD_RIGHT),
+            ..row
+        };
+        // The icons follow the number. Their cells are kept without them
+        // too, so nothing shifts when the mode changes.
+        let icons_x = region.x + (left.width() as u16).max(LABEL_COLUMN + 1);
+        let start = icons_x + ICON_WIDTH * CaseAction::ALL.len() as u16 + ICON_GAP;
+
         let mut right = vec![];
         if view.focus == CaseFocus::Delete {
             right.push(Span::styled(
@@ -230,6 +245,12 @@ impl TestCase {
             {
                 facts.push(format_memory(kb));
             }
+            // On a row too tight for everything the facts go first. After
+            // them come a space and the chevron.
+            let room = region.right().saturating_sub(start + width + 1 + 2);
+            while !facts.is_empty() && facts.join(" · ").width() > room as usize {
+                facts.pop();
+            }
             right.push(Span::styled(
                 facts.join(" · "),
                 Style::new().fg(theme::faint()),
@@ -241,19 +262,26 @@ impl TestCase {
         ));
         let right = Line::from(right);
         let right_width = right.width() as u16;
-        let region = Rect {
-            x: row.x + LABEL_START,
-            // Ends where the boxes do.
-            width: row.width.saturating_sub(LABEL_START + CARD_PAD_RIGHT),
-            ..row
-        };
         ui::row_buf(buf, region, Line::from(left), right);
+        if view.icons {
+            for (index, action) in CaseAction::ALL.into_iter().enumerate() {
+                let area = Rect {
+                    x: icons_x + index as u16 * ICON_WIDTH,
+                    width: ICON_WIDTH,
+                    ..row
+                }
+                .intersection(region);
+                let icon = Span::styled(
+                    format!(" {} ", action.icon()),
+                    Style::new().fg(theme::faint()),
+                );
+                icon.render(area, buf);
+                self.icon_areas[index] = area;
+            }
+        }
 
-        // The verdict sits in the middle of the row, clear of the number
+        // The verdict sits in the middle of the row, clear of the icons
         // and the facts; on a row too tight for that, it truncates.
-        let verdict = Line::from(verdict_spans);
-        let width = verdict.width() as u16;
-        let start = region.x + LABEL_COLUMN + COLUMN_GAP;
         let end = region.right().saturating_sub(right_width + 1);
         if width == 0 || end <= start {
             return;
@@ -427,6 +455,7 @@ mod tests {
             focus,
             active_box,
             state,
+            icons: true,
             epoch: now,
             now,
         }
@@ -507,12 +536,83 @@ mod tests {
                 &mut tc,
                 &view(CaseFocus::None, ActiveBox::None, RunState::Idle),
             );
-            let x = title
+            let at = title
                 .find(word)
-                .unwrap_or_else(|| panic!("{word} in {title}")) as u16;
+                .unwrap_or_else(|| panic!("{word} in {title}"));
+            let x = title[..at].chars().count() as u16;
             assert_eq!(buffer[(x, 0)].fg, theme::paint(rgb), "{verdict:?}");
             if verdict.time_ms().is_some() {
                 assert!(title.contains("4 ms"), "{title}");
+            }
+        }
+    }
+
+    /// At every width: the number, the icons, the verdict and the facts keep
+    /// clear of each other, and the time goes before the verdict does.
+    #[test]
+    fn nothing_overlaps_in_a_header() {
+        use crate::components::ui::GUTTER;
+        let row = |tc: &mut TestCase, width: u16, look: &CaseView| {
+            let area = Rect::new(0, 0, width, 1);
+            let mut buffer = Buffer::empty(area);
+            tc.draw_tc(&mut buffer, area, look);
+            (0..width)
+                .map(|x| buffer[(x, 0)].symbol())
+                .collect::<String>()
+        };
+        let smallest = crate::components::splash::MIN_WIDTH - GUTTER * 2;
+        for verdict in [
+            CaseVerdict::AC { ms: 123_450 },
+            CaseVerdict::WA { ms: 123_450 },
+            CaseVerdict::Tle,
+            CaseVerdict::Ole,
+        ] {
+            for number in [1, 100] {
+                let mut tc = TestCase::new("1", "2");
+                tc.set_result(verdict, "0".into());
+                tc.memory_kb = Some(200 * 1024);
+                let look = CaseView {
+                    number,
+                    ..view(CaseFocus::None, ActiveBox::None, RunState::Idle)
+                };
+                for width in 26..120 {
+                    let title = row(&mut tc, width, &look);
+                    let words = verdict.label(width < 56);
+                    let icons = format!(
+                        "{number:02}{} {}  {}  {} ",
+                        " ".repeat(usize::from(number < 100)),
+                        icons::RUN,
+                        icons::EDIT,
+                        icons::DELETE
+                    );
+                    assert!(title.contains(&icons), "{width}: {title}");
+                    assert!(title.contains(&format!("  {words} ")), "{width}: {title}");
+                    assert!(
+                        title
+                            .trim_end()
+                            .ends_with(if tc.collapsed { " +" } else { " -" }),
+                        "{width}: {title}"
+                    );
+                    if width >= smallest && verdict.time_ms().is_some() {
+                        assert!(title.contains("123.45 s"), "{width}: {title}");
+                    }
+
+                    // Without icons nothing else moves.
+                    let hidden = row(
+                        &mut tc,
+                        width,
+                        &CaseView {
+                            icons: false,
+                            ..look
+                        },
+                    );
+                    let blank = title
+                        .replace(icons::RUN, " ")
+                        .replace(icons::EDIT, " ")
+                        .replace(icons::DELETE, " ");
+                    assert_eq!(hidden, blank);
+                    assert!(tc.icon_areas.iter().all(|area| area.is_empty()));
+                }
             }
         }
     }
@@ -529,7 +629,8 @@ mod tests {
             ..view(CaseFocus::None, ActiveBox::None, RunState::Idle)
         };
         let (buffer, title) = draw(&mut tc, &fresh);
-        let x = title.find("wrong answer").unwrap() as u16;
+        let at = title.find("wrong answer").unwrap();
+        let x = title[..at].chars().count() as u16;
         if motion::enabled() {
             assert_ne!(buffer[(x, 0)].fg, theme::error(), "starts from muted");
         }
@@ -641,7 +742,8 @@ mod tests {
         }
         // The verdict is centred in the header row.
         let header = &screen[0];
-        let at = header.find("wrong answer").expect("verdict") as i32;
+        let at = header.find("wrong answer").expect("verdict");
+        let at = header[..at].chars().count() as i32;
         let centre = (header.chars().count() as i32 - "wrong answer".len() as i32) / 2;
         assert!((at - centre).abs() <= 2, "{header}");
         assert!(!text.contains('╭') && !text.contains('╰'), "{text}");

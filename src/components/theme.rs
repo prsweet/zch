@@ -78,7 +78,7 @@ impl ThemeName {
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
     pub bg: Rgb,
-    /// Bars that frame the screen (app bar, console, submissions).
+    /// Bars that frame the screen (app bar, console).
     pub surface: Rgb,
     /// Behind every dialog: lifted off the canvas.
     pub card: Rgb,

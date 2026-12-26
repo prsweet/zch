@@ -49,7 +49,7 @@ use crate::{
             TestCase,
         },
         theme,
-        ui::Press,
+        ui::{CaseAction, Press},
     },
     core::{
         ActiveProblem, HelperCommand,
@@ -135,6 +135,8 @@ pub struct Helper {
     /// The last drawn changelog's furthest scroll and page size.
     changelog_limits: (usize, usize),
     adding_case: bool,
+    /// Where leaving the delete confirmation goes back to.
+    delete_asked_from: InputMode,
     session: Option<InteractiveSession>,
     next_session_id: u64,
     listener: Listener,
@@ -198,6 +200,7 @@ impl Helper {
             changelog_scroll: 0,
             changelog_limits: (0, 1),
             adding_case: false,
+            delete_asked_from: InputMode::DeleteSelect,
             listener: Listener::Up(crate::core::receiver::listen_port()),
             motion: view::Motion::new(),
             pressed: None,

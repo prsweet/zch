@@ -50,6 +50,8 @@ pub struct CaseView {
     pub focus: CaseFocus,
     pub active_box: ActiveBox,
     pub state: RunState,
+    /// Whether the case shows its icons. Their cells stay free either way.
+    pub icons: bool,
     pub epoch: Instant,
     pub now: Instant,
 }
@@ -171,6 +173,8 @@ pub struct TestCase {
     /// The text inside each box (input, expected, got), as drawn last frame.
     text_areas: [Rect; 3],
     pub collapse_toggle_area: VisualState,
+    /// The icons after the number, in the order of `CaseAction::ALL`.
+    pub icon_areas: [Rect; 3],
     pub area: VisualState,
     pub verdict: CaseVerdict,
     /// Peak memory of the last run, when the platform reports it.
@@ -207,6 +211,7 @@ impl TestCase {
             input_box: VisualState::new(),
             text_areas: [Rect::default(); 3],
             collapse_toggle_area: VisualState::new(),
+            icon_areas: [Rect::default(); 3],
             area: VisualState::new(),
             verdict: CaseVerdict::Pending,
             memory_kb: None,

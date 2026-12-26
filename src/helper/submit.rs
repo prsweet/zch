@@ -74,7 +74,8 @@ impl Helper {
         None
     }
 
-    /// Whether the file about to be submitted is the one that last passed.
+    /// Whether the file about to be submitted is the one that last passed,
+    /// with a verdict for every case on screen.
     pub(super) fn local_tests(&self) -> LocalTests {
         let Some(problem) = &self.active_problem else {
             return LocalTests::NoCases;
@@ -94,8 +95,15 @@ impl Helper {
         if stamp.is_none() || stamp != record.source_stamp || record.total != total {
             return LocalTests::Stale;
         }
+        // A run that was cancelled leaves cases without a verdict.
+        let verdicts = self.tc_list.testcases.iter().map(|tc| tc.verdict);
+        let unjudged = verdicts
+            .filter(|verdict| *verdict == CaseVerdict::Pending)
+            .count();
         if record.compile_error {
             LocalTests::CompileError
+        } else if unjudged > 0 {
+            LocalTests::NotRun { total: unjudged }
         } else if record.passed == record.total {
             LocalTests::Passed { total }
         } else {

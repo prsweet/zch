@@ -29,7 +29,7 @@ pub(super) const BOX_GAP: u16 = 1;
 /// each box naming itself in its top row:
 ///
 /// ```text
-/// ▎  01           wrong answer            4 ms -
+/// ▎ 01  R  E  D        wrong answer            4 ms -
 /// ▎
 /// ▎ ▐                                     inp
 /// ▎ ▐  5
@@ -37,10 +37,13 @@ pub(super) const BOX_GAP: u16 = 1;
 /// ▎ ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 /// ```
 pub(super) const LABEL_START: u16 = 2;
-/// Wide enough for a three-digit case number.
+/// A case number is right-aligned in this; a third digit runs into the cell
+/// the icons leave free.
 pub(super) const LABEL_COLUMN: u16 = 2;
-/// Between the case number and the verdict.
-pub(super) const COLUMN_GAP: u16 = 2;
+/// Each icon after the case number: a space, the glyph and a space.
+pub(super) const ICON_WIDTH: u16 = 3;
+/// Blank cells between the icons and a verdict that has to move for them.
+pub(super) const ICON_GAP: u16 = 1;
 /// Room right of the boxes, matching the room left of them.
 pub(super) const CARD_PAD_RIGHT: u16 = LABEL_START;
 /// The rows a box takes around its text: padding and the floor.
@@ -145,6 +148,7 @@ impl TestCase {
     pub fn clear_hit_areas(&mut self) {
         self.area.rect = Rect::default();
         self.collapse_toggle_area.rect = Rect::default();
+        self.icon_areas = [Rect::default(); 3];
         self.input_box.rect = Rect::default();
         self.expected_box.rect = Rect::default();
         self.got_box.rect = Rect::default();
@@ -172,8 +176,8 @@ impl TestCase {
         relocate(&mut self.input_box);
         relocate(&mut self.expected_box);
         relocate(&mut self.got_box);
-        for text in &mut self.text_areas {
-            *text = offset_rect(*text, dx, dy).intersection(visible);
+        for rect in self.text_areas.iter_mut().chain(&mut self.icon_areas) {
+            *rect = offset_rect(*rect, dx, dy).intersection(visible);
         }
     }
 }

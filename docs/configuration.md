@@ -9,7 +9,7 @@ Press `c`. `Tab` moves between five fields:
 - **Language** — C++, Python 3 or Java; `←` / `→` changes it.
 - **Compile flags** — tags such as `-O2` or `-std=c++20`.
 - **Theme** — prsweet, catppuccin, obsidian or daylight; `←` / `→` changes it, and the whole screen previews it live.
-- **Compact** — `off` (full layout, default) or `on` (slim one-line header and no blank row under the submissions); `←` / `→`, or a click on the value or arrows, switches it live.
+- **Compact** — `off` (full layout, default) or `on` (slim one-line header and no blank row above the console); `←` / `→`, or a click on the value or arrows, switches it live.
 - **Editor** — the command that opens a new problem's file, such as `zed`. Type the program only: zch adds the arguments and shows the full command under the field.
 
 `Esc` saves and closes the sheet. If the config can't be saved, the theme and the layout go back to what they were.
@@ -20,7 +20,7 @@ zch adds no flags of its own. Type a flag and press `Enter` to add it:
 
 - A flag must start with `-`. Duplicates and unknown standards such as `-std=c++1000` are refused, with the reason shown under the field.
 - A value that belongs to a flag, such as the path after `-include-pch`, becomes its own tag right after it.
-- Click the `×` beside a flag to remove it; `Enter` or the button confirms. This is the one thing that needs a mouse: without one, edit `flags_by_language` in `~/.zch/config.json`. Removing either half of an `-include-pch` pair removes both.
+- Click the `×` beside a flag to remove it; `Enter` or the button confirms. This needs a mouse: without one, edit `flags_by_language` in `~/.zch/config.json`. Removing either half of an `-include-pch` pair removes both.
 - Each language keeps its own list, so switching the language switches the flags with it.
 
 ## config.json

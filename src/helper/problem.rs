@@ -23,7 +23,7 @@ impl Helper {
             }
         }
         match action {
-            RunAction::Run => match self.begin_run() {
+            RunAction::Run => match self.begin_run(None) {
                 Ok(command) => {
                     let message = if matches!(
                         command,

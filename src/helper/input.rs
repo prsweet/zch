@@ -37,6 +37,7 @@ impl Helper {
                                 self.dir_terminal.choose(index);
                                 return None;
                             }
+                            Press::Case(index, action) => return self.act_on_case(index, action),
                         };
                         // Help lists the keys of what is under it.
                         self.show_help &= key.code == KeyCode::Esc;
@@ -187,6 +188,7 @@ impl Helper {
                         self.cycle_delete_selection(backwards);
                     }
                     KeyCode::Enter => {
+                        self.delete_asked_from = InputMode::DeleteSelect;
                         self.input_mode = InputMode::ConfirmDelete;
                     }
                     KeyCode::Esc => {
@@ -197,7 +199,7 @@ impl Helper {
                 InputMode::ConfirmDelete => match key.code {
                     KeyCode::Enter => self.delete_selected_case(),
                     KeyCode::Backspace | KeyCode::Esc => {
-                        self.input_mode = InputMode::DeleteSelect;
+                        self.input_mode = self.delete_asked_from;
                     }
                     _ => {}
                 },
@@ -327,9 +329,8 @@ impl Helper {
                     self.submissions_scrollbar_drag = None;
                 }
 
-                let over_submissions = self
-                    .submissions_area
-                    .contains(Position::new(mouse.column, mouse.row));
+                let over_submissions = self.submissions_area.contains(position)
+                    || self.submissions_scrollbar_area.contains(position);
                 let transcript = self.tc_list.testcases.is_empty() && self.session.is_some();
                 match mouse.kind {
                     MouseEventKind::ScrollDown if over_submissions => self.scroll_submissions(true),
@@ -360,6 +361,26 @@ impl Helper {
                 }
             }
             _ => {}
+        }
+        None
+    }
+
+    /// An icon of case `index` was clicked. It was drawn in Normal mode, but
+    /// something may have come in since.
+    fn act_on_case(&mut self, index: usize, action: CaseAction) -> Option<PassingCommand> {
+        if self.input_mode != InputMode::Normal
+            || self.open_sheet().is_some()
+            || index >= self.tc_list.testcases.len()
+        {
+            return None;
+        }
+        self.header_card = None;
+        match action {
+            CaseAction::Run => return self.cmd_run_case(index),
+            CaseAction::Edit => {
+                self.edit_case(index);
+            }
+            CaseAction::Delete => self.ask_delete_case(index),
         }
         None
     }
