@@ -128,6 +128,25 @@ pub fn truncate(text: &str, max: usize) -> String {
     out
 }
 
+/// Truncates to `max` display cells, keeping the end: for a path, whose last
+/// folder says the most.
+pub fn truncate_start(text: &str, max: usize) -> String {
+    if text.width() <= max {
+        return text.to_string();
+    }
+    let mut start = text.len();
+    for (at, _) in text.char_indices().rev() {
+        if text[at..].width() + 1 > max {
+            break;
+        }
+        start = at;
+    }
+    if max == 0 {
+        return String::new();
+    }
+    format!("…{}", &text[start..])
+}
+
 /// Text the screen had to cut short, and where it was drawn: a double-click
 /// there opens it whole. Only cut text registers, so a double-click on text
 /// that fits does nothing.
@@ -199,7 +218,7 @@ pub fn dim(frame: &mut Frame, area: Rect) {
 
 /// Rows a sheet takes around its body: the rule, the title, a blank row
 /// under it and one under the body.
-const SHEET_ROWS: u16 = 4;
+pub const SHEET_ROWS: u16 = 4;
 /// Rows the buttons of an asking sheet add: their own and the blank one
 /// that keeps them apart from the body.
 const BUTTON_ROWS: u16 = 2;
@@ -442,11 +461,19 @@ fn sheet_row(sheet: Rect, offset: u16) -> Rect {
     .intersection(sheet)
 }
 
-// A click on anything that shows a key presses that key, so the mouse and
-// the keyboard can never do different things. Rebuilt every frame, like the
-// cut text above.
+/// What a click does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    /// Anything that shows a key presses that key, so the mouse and the
+    /// keyboard can never do different things.
+    Key(KeyEvent),
+    /// An entry of the directory list, by its index, types its path.
+    Entry(usize),
+}
+
+// Rebuilt every frame, like the cut text above.
 thread_local! {
-    static PRESS_AREAS: RefCell<Vec<(Rect, KeyEvent)>> = const { RefCell::new(Vec::new()) };
+    static PRESS_AREAS: RefCell<Vec<(Rect, Press)>> = const { RefCell::new(Vec::new()) };
     static POINTER: Cell<Option<Position>> = const { Cell::new(None) };
 }
 
@@ -458,15 +485,24 @@ pub fn clear_press_areas() {
 
 /// A click on `area` presses `key`.
 pub fn press_area(area: Rect, key: impl Into<KeyEvent>) {
-    PRESS_AREAS.with(|areas| areas.borrow_mut().push((area, key.into())));
+    add_press(area, Press::Key(key.into()));
 }
 
-/// The key a click at `position` presses.
-pub fn press_at(position: Position) -> Option<KeyEvent> {
+/// A click on `area` chooses entry `index` of the directory list.
+pub fn entry_area(area: Rect, index: usize) {
+    add_press(area, Press::Entry(index));
+}
+
+fn add_press(area: Rect, press: Press) {
+    PRESS_AREAS.with(|areas| areas.borrow_mut().push((area, press)));
+}
+
+/// What a click at `position` does.
+pub fn press_at(position: Position) -> Option<Press> {
     PRESS_AREAS.with(|areas| {
         let areas = areas.borrow();
         let hit = areas.iter().rev().find(|(area, _)| area.contains(position));
-        hit.map(|(_, key)| *key)
+        hit.map(|(_, press)| *press)
     })
 }
 
@@ -551,6 +587,8 @@ mod tests {
                     "{text:?} at {max} produced {short:?} ({} cells)",
                     short.width()
                 );
+                let end = truncate_start(text, max);
+                assert!(end.width() <= max, "{text:?} at {max}: {end:?}");
             }
         }
     }

@@ -17,7 +17,8 @@
 - The header is one row shorter than in 3.2.0: the rule sits in the padding row under the folder, giving the cases one more row (compact drops two more).
 - The lines above and below the cases touch the header and footer, with no gap between.
 - If the config can't be saved, the previewed theme and layout go back to the saved ones.
-- The directory console (`d`) leaves a blank row between the command line and its output.
+- In the directory console (`d`), `ls` and `Tab` open what they find as a list over the cases: click a folder to put its path in the command line. Messages go to the bottom console, and a command that failed stays to be corrected.
+- The directory console takes `cd ~`, `ls [-a] [folder]`, and names with spaces in quotes or with `\ `, in `rm` too.
 - Dialogs use only their own colour, the one of the mode in the footer.
 - Below the cases there is now one blank row before the footer, the same as above them, so each layout needs one row less: `48 × 21` full, `48 × 19` compact.
 

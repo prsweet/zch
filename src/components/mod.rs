@@ -6,6 +6,8 @@ use ratatui::{
 };
 
 pub mod config;
+pub mod dir_args;
+pub mod dir_list;
 pub mod dir_terminal;
 pub mod motion;
 pub mod splash;

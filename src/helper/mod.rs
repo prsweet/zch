@@ -29,9 +29,7 @@ use std::{
 };
 
 use ratatui::{
-    crossterm::event::{
-        Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
-    },
+    crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind},
     layout::{Position, Rect},
     style::Style,
     text::{Line, Span},
@@ -51,6 +49,7 @@ use crate::{
             TestCase,
         },
         theme,
+        ui::Press,
     },
     core::{
         ActiveProblem, HelperCommand,
@@ -140,8 +139,10 @@ pub struct Helper {
     next_session_id: u64,
     listener: Listener,
     motion: view::Motion,
-    /// The key whose button the left button went down on.
-    pressed: Option<KeyEvent>,
+    /// What the left button went down on.
+    pressed: Option<Press>,
+    /// The directory console's last message, gone with its next command.
+    directory_notice: Option<String>,
     /// Where the left button went down, for telling a drag from a click.
     press: Option<Position>,
     /// Text being (or just) selected with the mouse.
@@ -200,6 +201,7 @@ impl Helper {
             listener: Listener::Up(crate::core::receiver::listen_port()),
             motion: view::Motion::new(),
             pressed: None,
+            directory_notice: None,
             press: None,
             text_selection: None,
             screen_rows: Vec::new(),

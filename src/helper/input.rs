@@ -1,6 +1,6 @@
 //! Keyboard and mouse: every event comes through `handle_event`.
 
-use super::*;
+use super::{view::Sheet, *};
 use crate::components::ui;
 
 impl Helper {
@@ -27,10 +27,17 @@ impl Helper {
                 // Pressed on release, and only on the same button: sliding
                 // off it is a way out.
                 MouseEventKind::Up(MouseButton::Left) => {
-                    if let Some(key) = self.pressed.take() {
-                        if ui::press_at(position) != Some(key) {
+                    if let Some(press) = self.pressed.take() {
+                        if ui::press_at(position) != Some(press) {
                             return None;
                         }
+                        let key = match press {
+                            Press::Key(key) => key,
+                            Press::Entry(index) => {
+                                self.dir_terminal.choose(index);
+                                return None;
+                            }
+                        };
                         // Help lists the keys of what is under it.
                         self.show_help &= key.code == KeyCode::Esc;
                         return self.handle_event(Event::Key(key));
@@ -150,7 +157,7 @@ impl Helper {
                     }
                     KeyCode::Char('s') => return self.cmd_submit(),
                     KeyCode::Char('d') => {
-                        self.dir_terminal.clear_output();
+                        self.dir_terminal.close_list();
                         self.input_mode = InputMode::Directory;
                     }
                     KeyCode::Char('c') => {
@@ -205,7 +212,15 @@ impl Helper {
                     if self.dir_terminal.handle_event(key) {
                         self.input_mode = InputMode::Normal;
                     }
-                    if let Some((tone, text)) = self.dir_terminal.take_notice() {
+                    let notice = self.dir_terminal.take_notice();
+                    // A command answers the last one, even without a word.
+                    if (notice.is_some() || key.code == KeyCode::Enter)
+                        && let Some(last) = self.directory_notice.take()
+                    {
+                        self.status.withdraw(&last);
+                    }
+                    if let Some((tone, text)) = notice {
+                        self.directory_notice = Some(text.clone());
                         match tone {
                             Tone::Success => self.status.success(text),
                             Tone::Warning => self.status.warn(text),
@@ -272,6 +287,16 @@ impl Helper {
             },
             Event::Mouse(mouse) if matches!(self.input_mode, InputMode::Config) => {
                 self.config_menu.handle_mouse(&mouse);
+            }
+            // The list has the wheel; nothing under it answers the mouse.
+            Event::Mouse(mouse) if self.open_sheet() == Some(Sheet::List) => {
+                if let Some(list) = &mut self.dir_terminal.listing {
+                    match mouse.kind {
+                        MouseEventKind::ScrollDown => list.scroll(true, 1),
+                        MouseEventKind::ScrollUp => list.scroll(false, 1),
+                        _ => {}
+                    }
+                }
             }
             Event::Mouse(mouse) => {
                 let position = Position::new(mouse.column, mouse.row);

@@ -1,6 +1,10 @@
-//! Sheets: help, the message log, submit, delete, revert, quit and the pane viewer.
+//! Sheets: help, the directory list, the message log, submit, delete, revert, quit and the pane viewer.
 
 use super::*;
+use crate::components::{
+    dir_list::{COLUMN_GAP, ICON_CELLS},
+    dir_terminal::{COUNT_LIMIT, file_icon},
+};
 
 impl Helper {
     /// Help for what is open right now: only that mode's keys, under the
@@ -387,17 +391,13 @@ impl Helper {
             .take(SHOWN)
             .enumerate()
             .map(|(row, target)| {
-                let (icon, _) =
-                    crate::components::dir_terminal::file_icon(target.is_dir, &target.name);
+                let (icon, _) = file_icon(target.is_dir, &target.name);
                 let inside = match (target.is_dir, target.inside) {
                     (false, _) => String::new(),
                     (true, 0) => "empty".to_string(),
                     (true, 1) => "1 item inside".to_string(),
-                    (true, n) if n >= crate::components::dir_terminal::COUNT_LIMIT => {
-                        format!(
-                            "{}+ items inside",
-                            crate::components::dir_terminal::COUNT_LIMIT
-                        )
+                    (true, n) if n >= COUNT_LIMIT => {
+                        format!("{}+ items inside", COUNT_LIMIT)
                     }
                     (true, n) => format!("{n} items inside"),
                 };
@@ -432,6 +432,70 @@ impl Helper {
             Style::new().fg(theme::muted()),
         )));
         frame.render_widget(Paragraph::new(lines), body);
+        body
+    }
+
+    /// What `ls` or `Tab` found, in columns. Only what a click can type
+    /// lights up under the pointer; the entry `Tab` chose has a ground.
+    pub(in crate::helper) fn draw_list_sheet(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        opened: f32,
+    ) -> Rect {
+        let (_, tone) = self.mode_name();
+        let Some(mut list) = self.dir_terminal.listing.take() else {
+            return Rect::default();
+        };
+        let width = area.width.saturating_sub(ui::GUTTER * 2);
+        let room = area.height.saturating_sub(ui::SHEET_ROWS);
+        let grid = list.lay_out(width as usize, room as usize);
+
+        // The count and the end of the path stay clear of the button.
+        let count = format!(" · {}", list.count());
+        let button = ui::button_width(KeyCode::Esc, "close") as usize + 2;
+        let title_room = (width as usize).saturating_sub(count.width() + button);
+        let title = format!("{}{count}", ui::truncate_start(&list.folder, title_room));
+        let body = ui::sheet(frame, area, &title, tone, "close", grid.rows as u16, opened);
+
+        for (slot, index) in list.shown().enumerate() {
+            let entry = &list.entries[index];
+            let cell = Rect {
+                x: body.x + ((slot % grid.columns) * (grid.cell + COLUMN_GAP)) as u16,
+                y: body.y + (slot / grid.columns) as u16,
+                width: grid.cell as u16,
+                height: 1,
+            }
+            .intersection(body);
+            let clickable = self.dir_terminal.can_choose(entry);
+            let picked = list.pick == Some(index);
+            if clickable && ui::hovered(cell) {
+                ui::fill(frame, cell, ui::hover());
+            } else if picked {
+                ui::fill(frame, cell, theme::blend(theme::p().surface, tone, 0.3));
+            }
+            if clickable {
+                ui::entry_area(cell, index);
+            }
+
+            let (icon, _) = file_icon(entry.is_dir, &entry.name);
+            let (icon_color, name_color, slash) = if entry.is_dir {
+                (theme::paint(tone), theme::text(), "/")
+            } else {
+                (theme::muted(), theme::muted(), "")
+            };
+            let room = grid.cell.saturating_sub(ICON_CELLS + slash.len());
+            let name = ui::truncate_revealing(&entry.name, room, cell, "Name");
+            let mut line = Line::from(vec![
+                Span::styled(format!("{icon} "), Style::new().fg(icon_color)),
+                Span::styled(format!("{name}{slash}"), Style::new().fg(name_color)),
+            ]);
+            if picked {
+                line = line.patch_style(Style::new().bold());
+            }
+            frame.render_widget(line, cell);
+        }
+        self.dir_terminal.listing = Some(list);
         body
     }
 

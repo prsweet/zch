@@ -1,11 +1,11 @@
 //! The working-directory console (`d`): `cd`, `ls`, `pwd`, `mkdir`, `rm`.
 //!
 //! It lives in the header, under the app bar: the folder breadcrumb turns
-//! into a command line in place, and command output (`ls`, completions,
-//! errors) takes a row beneath it, one blank row down — never the run
-//! console, so a directory listing can't be mistaken for a verdict. `mkdir` and `rm` are the
-//! exception: they change the disk, so their result is a notice for the
-//! console, like "config saved".
+//! into a command line in place, always one row. What `ls` finds, and `Tab`
+//! with several matches, opens as a list on a sheet ([`Listing`]) while the
+//! command line keeps the keyboard; clicking a folder there types its path.
+//! Everything that fits on one line (`pwd`, errors, what `mkdir` and `rm`
+//! did) is a notice for the bottom console, like "config saved".
 
 use std::{
     fs,
@@ -24,33 +24,20 @@ use ratatui::{
 use ratatui_textarea::TextArea;
 use unicode_width::UnicodeWidthStr;
 
-use crate::components::{icons, motion, status::Tone, theme, ui};
+use crate::components::{
+    dir_args::{PathArg, Word, joined, path_slot, split_options, split_words},
+    dir_list::{Entry, Listing, sort},
+    icons, motion,
+    status::Tone,
+    theme, ui,
+};
 
 const HISTORY_LIMIT: usize = 200;
-/// Blank rows between the command line and its output, so a listing never
-/// reads as part of what is being typed.
-const OUTPUT_GAP: u16 = 1;
 /// How long the path acknowledges a directory change.
 pub const PATH_GLOW: Duration = Duration::from_millis(1200);
 
-/// What the last directory command printed.
-#[derive(Debug, Clone)]
-pub struct DirOutput {
-    pub tone: Tone,
-    /// One-line message (errors, `pwd`).
-    pub text: String,
-    /// Directory entries (`ls`, completion matches): `(is_dir, name)`.
-    pub entries: Vec<(bool, String)>,
-}
-
-struct Completion {
-    /// Everything before the path being completed: `cd `, `rm -r a.cpp `.
-    head: String,
-    dir_part: String,
-    /// `(is_dir, name)`.
-    matches: Vec<(bool, String)>,
-    next: usize,
-}
+/// Why a command did not work: what the console says about it.
+type Refusal = (Tone, String);
 
 /// An `rm` of a folder, waiting for `Enter` before anything is deleted.
 struct PendingRemoval {
@@ -72,12 +59,13 @@ pub struct RemovalTarget {
 /// The commands the console runs, so the command word can be coloured as
 /// it is typed.
 const COMMANDS: [&str; 5] = ["cd", "ls", "pwd", "mkdir", "rm"];
-const PLACEHOLDER: &str = "cd <path>   ls   pwd   mkdir <name>   rm [-r] <path>";
+const PLACEHOLDER: &str = "cd <path>   ls [folder]   pwd   mkdir <name>   rm [-r] <path>";
 
 pub struct DirTerminal {
     pub cur_dir: PathBuf,
     pub input_area: TextArea<'static>,
-    pub output: Option<DirOutput>,
+    /// The list on the sheet, from `ls` or `Tab`.
+    pub listing: Option<Listing>,
     /// When the directory last changed, so the header can acknowledge it.
     pub changed_at: Option<Instant>,
     /// A result for the console, collected with [`DirTerminal::take_notice`].
@@ -85,7 +73,6 @@ pub struct DirTerminal {
     removal: Option<PendingRemoval>,
     history: Vec<String>,
     history_cursor: Option<usize>,
-    completion: Option<Completion>,
 }
 
 impl DirTerminal {
@@ -93,30 +80,13 @@ impl DirTerminal {
         Self {
             cur_dir: initial_dir,
             input_area: TextArea::default(),
-            output: None,
+            listing: None,
             changed_at: None,
             notice: None,
             removal: None,
             history: Vec::new(),
             history_cursor: None,
-            completion: None,
         }
-    }
-
-    fn say(&mut self, tone: Tone, text: impl Into<String>) {
-        self.output = Some(DirOutput {
-            tone,
-            text: text.into(),
-            entries: Vec::new(),
-        });
-    }
-
-    fn list(&mut self, entries: Vec<(bool, String)>) {
-        self.output = Some(DirOutput {
-            tone: Tone::Info,
-            text: String::new(),
-            entries,
-        });
     }
 
     fn notify(&mut self, tone: Tone, text: impl Into<String>) {
@@ -128,17 +98,12 @@ impl DirTerminal {
         self.notice.take()
     }
 
-    pub fn clear_output(&mut self) {
-        self.output = None;
+    pub fn close_list(&mut self) {
+        self.listing = None;
     }
 
-    /// Rows the path bar takes: the path, plus the gap and the output row
-    /// while a command has output.
-    pub fn input_height(&self) -> u16 {
-        match self.output {
-            Some(_) => 1 + OUTPUT_GAP + 1,
-            None => 1,
-        }
+    fn text(&self) -> String {
+        self.input_area.lines().join(" ")
     }
 
     /// The path row of the header. Idle, it is a breadcrumb of the folder
@@ -205,24 +170,6 @@ impl DirTerminal {
     /// Cells the path row needs to show the whole path.
     pub fn path_width(&self) -> usize {
         breadcrumb(&self.cur_dir, usize::MAX, 1.0).width()
-    }
-
-    /// The last command's output, past the gap below the path row that
-    /// `area` starts with.
-    pub fn draw_output(&self, frame: &mut Frame, area: Rect, now: Instant) {
-        if area.height > 1 + OUTPUT_GAP
-            && let Some(output) = &self.output
-        {
-            let output_row = Rect {
-                y: area.y + 1 + OUTPUT_GAP,
-                height: 1,
-                ..area
-            };
-            frame.render_widget(
-                Paragraph::new(output_line(output, output_row, now)),
-                output_row,
-            );
-        }
     }
 
     /// The typed command, coloured like fish: the command word in the
@@ -296,7 +243,9 @@ impl DirTerminal {
                 KeyCode::Enter => {
                     let paths: Vec<PathBuf> =
                         removal.targets.iter().map(|t| t.path.clone()).collect();
-                    self.remove(&paths, &removal.done);
+                    if let Err((tone, text)) = self.remove(&paths, &removal.done) {
+                        self.notify(tone, text);
+                    }
                 }
                 KeyCode::Esc | KeyCode::Backspace | KeyCode::Char('n') => {
                     self.notify(Tone::Info, "nothing removed");
@@ -309,33 +258,40 @@ impl DirTerminal {
             KeyCode::Enter => {
                 self.execute();
                 self.history_cursor = None;
-                self.completion = None;
             }
             KeyCode::Tab => self.autocomplete(),
             KeyCode::Up => self.history_up(),
             KeyCode::Down => self.history_down(),
-            KeyCode::Esc => {
-                self.clear_output();
-                return true;
+            // Esc steps back one layer: the list, then the console.
+            KeyCode::Esc => return self.listing.take().is_none(),
+            KeyCode::PageUp | KeyCode::PageDown if self.listing.is_some() => {
+                if let Some(list) = &mut self.listing {
+                    list.page(key.code == KeyCode::PageDown);
+                }
             }
             _ => {
+                let before = self.text();
                 self.input_area.input(key);
                 self.history_cursor = None;
-                self.completion = None;
+                self.stop_cycling();
+                if self.text() != before {
+                    self.close_list();
+                }
             }
         }
         false
     }
 
+    /// Runs the line. One that worked is cleared; one that did not stays, to
+    /// be corrected.
     fn execute(&mut self) {
-        let cmd = self.input_area.lines().join(" ").trim().to_string();
-        self.input_area = TextArea::default();
-
+        let line = self.text();
+        let cmd = line.trim().to_string();
         if cmd.is_empty() {
+            self.set_input("");
             return;
         }
-
-        self.clear_output();
+        self.close_list();
 
         if self.history.last() != Some(&cmd) {
             self.history.push(cmd.clone());
@@ -344,163 +300,206 @@ impl DirTerminal {
             }
         }
 
-        if cmd == "cd" || cmd.starts_with("cd ") {
-            let target = cmd[2..].trim();
-            let new_path = if target.is_empty() {
-                std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| self.cur_dir.clone())
-            } else {
-                self.resolve(target)
-            };
-
-            match new_path.canonicalize() {
-                Ok(canonical) if canonical.is_dir() => {
-                    if canonical != self.cur_dir {
-                        self.changed_at = Some(Instant::now());
-                    }
-                    self.cur_dir = canonical;
-                }
-                Ok(_) => self.say(Tone::Error, format!("not a directory — {target}")),
-                Err(_) => self.say(Tone::Error, format!("no such directory — {target}")),
+        match self.run(&line) {
+            Ok(()) => self.set_input(""),
+            Err((tone, text)) => {
+                self.set_input(&line);
+                self.notify(tone, text);
             }
-        } else if cmd == "ls" {
-            match fs::read_dir(&self.cur_dir) {
-                Ok(entries) => {
-                    let mut names: Vec<(bool, String)> = entries
-                        .flatten()
-                        .map(|entry| {
-                            (
-                                entry.path().is_dir(),
-                                entry.file_name().to_string_lossy().to_string(),
-                            )
-                        })
-                        .filter(|(_, name)| !name.starts_with('.'))
-                        .collect();
-                    // Folders first, then files, each alphabetically.
-                    names.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-                    if names.is_empty() {
-                        self.say(Tone::Info, "empty directory");
-                    } else {
-                        self.list(names);
-                    }
-                }
-                Err(e) => self.say(Tone::Error, format!("cannot list this directory — {e}")),
-            }
-        } else if cmd == "pwd" {
-            self.say(Tone::Info, self.cur_dir.display().to_string());
-        } else if cmd == "mkdir" || cmd.starts_with("mkdir ") {
-            self.make_dir(cmd[5..].trim());
-        } else if cmd == "rm" || cmd.starts_with("rm ") {
-            self.remove_command(&cmd[2..]);
-        } else {
-            self.say(
-                Tone::Warning,
-                format!("unknown command — {cmd} (try cd, ls, pwd, mkdir or rm)"),
-            );
         }
+    }
+
+    fn run(&mut self, line: &str) -> Result<(), Refusal> {
+        let (words, open) = split_words(line);
+        match open {
+            Some('\\') => {
+                return Err((
+                    Tone::Error,
+                    "nothing follows the last \\ — nothing was run".to_string(),
+                ));
+            }
+            Some(quote) => {
+                return Err((
+                    Tone::Error,
+                    format!("the quote {quote} is not closed — nothing was run"),
+                ));
+            }
+            None => {}
+        }
+        let Some((command, args)) = words.split_first() else {
+            return Ok(());
+        };
+        match command.text.as_str() {
+            "cd" => self.change_dir(one_path("cd", line, args)?),
+            "ls" => {
+                let (options, path) = split_options(args);
+                self.list_dir(&options, one_path("ls", line, path)?)
+            }
+            "pwd" if args.is_empty() => {
+                self.notify(Tone::Info, self.cur_dir.display().to_string());
+                Ok(())
+            }
+            "pwd" => Err((Tone::Warning, "pwd takes no path".to_string())),
+            "mkdir" => self.make_dir(one_path("mkdir", line, args)?),
+            "rm" => self.remove_command(args),
+            _ => Err((
+                Tone::Warning,
+                format!(
+                    "unknown command — {} (try cd, ls, pwd, mkdir or rm)",
+                    line.trim()
+                ),
+            )),
+        }
+    }
+
+    /// `cd [path]`: without one, to the home folder.
+    fn change_dir(&mut self, target: PathArg) -> Result<(), Refusal> {
+        let path = if target.text.is_empty() {
+            home_dir().unwrap_or_else(|| self.cur_dir.clone())
+        } else {
+            self.resolve(&target)
+        };
+        let folder = existing_folder(&path, &target)?;
+        if folder != self.cur_dir {
+            self.changed_at = Some(Instant::now());
+        }
+        self.cur_dir = folder;
+        Ok(())
+    }
+
+    /// `ls [-a] [folder]`: opens the list. `-a` includes the names that
+    /// start with a dot.
+    fn list_dir(&mut self, options: &[&Word], target: PathArg) -> Result<(), Refusal> {
+        let mut all = false;
+        for flag in options
+            .iter()
+            .flat_map(|option| option.text.chars().skip(1))
+        {
+            if flag != 'a' {
+                return Err((
+                    Tone::Warning,
+                    format!("unknown option -{flag} — ls takes -a"),
+                ));
+            }
+            all = true;
+        }
+        let folder = existing_folder(&self.resolve(&target), &target)?;
+        let mut entries = read_entries(&folder).map_err(|e| {
+            let name = if target.text.is_empty() {
+                "this directory"
+            } else {
+                &target.text
+            };
+            (Tone::Error, format!("cannot list {name} — {e}"))
+        })?;
+        entries.retain(|entry| all || !entry.name.starts_with('.'));
+        if entries.is_empty() {
+            self.notify(Tone::Info, "empty directory");
+            return Ok(());
+        }
+        sort(&mut entries);
+        let base = if target.text.is_empty() || target.text.ends_with('/') {
+            target
+        } else {
+            target.with("/")
+        };
+        self.listing = Some(Listing::new(home_relative(&folder), base, entries));
+        Ok(())
     }
 
     /// `rm [-r] [-f] <path>…`: files go at once; a folder needs `-r` and an
     /// `Enter` to confirm, since nothing here goes to the Trash. A folder
     /// that holds the current one, and the home folder, are refused. If any
     /// path is wrong, nothing is removed.
-    fn remove_command(&mut self, args: &str) {
+    fn remove_command(&mut self, args: &[Word]) -> Result<(), Refusal> {
         let (mut recursive, mut force) = (false, false);
         let mut targets = Vec::new();
-        for arg in args.split_whitespace() {
-            match arg.strip_prefix('-').filter(|flags| !flags.is_empty()) {
-                Some(flags) => {
-                    for flag in flags.chars() {
-                        match flag {
-                            'r' | 'R' => recursive = true,
-                            'f' => force = true,
-                            other => {
-                                self.notify(
-                                    Tone::Warning,
-                                    format!("unknown option -{other} — rm takes -r and -f"),
-                                );
-                                return;
-                            }
-                        }
+        for arg in args {
+            if !arg.is_option() {
+                targets.push(arg);
+                continue;
+            }
+            for flag in arg.text.chars().skip(1) {
+                match flag {
+                    'r' | 'R' => recursive = true,
+                    'f' => force = true,
+                    other => {
+                        return Err((
+                            Tone::Warning,
+                            format!("unknown option -{other} — rm takes -r and -f"),
+                        ));
                     }
                 }
-                None => targets.push(arg),
             }
         }
         if targets.is_empty() {
-            self.notify(Tone::Warning, "rm needs a path — rm [-r] <path>");
-            return;
+            return Err((
+                Tone::Warning,
+                "rm needs a path — rm [-r] <path>".to_string(),
+            ));
         }
 
-        let home = std::env::var_os("HOME").and_then(|home| fs::canonicalize(home).ok());
+        let home = home_dir().and_then(|home| fs::canonicalize(home).ok());
         let current = fs::canonicalize(&self.cur_dir).unwrap_or_else(|_| self.cur_dir.clone());
-        let mut paths = Vec::new();
-        let mut names = Vec::new();
-        let mut folders = Vec::new();
+        let mut found = Vec::new();
         for target in targets {
-            let path = self.resolve(target);
+            let path = self.resolve(&target.path());
+            let target = &target.text;
             let Ok(meta) = fs::symlink_metadata(&path) else {
                 if force {
                     continue;
                 }
-                self.notify(Tone::Error, format!("no such file or folder — {target}"));
-                return;
+                return Err((Tone::Error, format!("no such file or folder — {target}")));
             };
             // A link is removed itself, never what it points to.
-            if meta.is_dir() {
+            let is_dir = meta.is_dir();
+            if is_dir {
                 if !recursive {
-                    self.notify(Tone::Error, format!("{target} is a folder — use rm -r"));
-                    return;
+                    return Err((Tone::Error, format!("{target} is a folder — use rm -r")));
                 }
                 let canonical = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+                if home.as_ref() == Some(&canonical) {
+                    return Err((
+                        Tone::Error,
+                        "refusing to remove your home folder".to_string(),
+                    ));
+                }
                 if current.starts_with(&canonical) {
-                    self.notify(
+                    return Err((
                         Tone::Error,
                         format!("refusing to remove {target} — it holds the current folder"),
-                    );
-                    return;
+                    ));
                 }
-                if home.as_ref() == Some(&canonical) {
-                    self.notify(Tone::Error, "refusing to remove your home folder");
-                    return;
-                }
-                folders.push((target, count_entries(&path)));
             }
-            paths.push(path);
-            names.push(target);
+            found.push(RemovalTarget {
+                name: target.trim_end_matches('/').to_string(),
+                is_dir,
+                inside: if is_dir { count_entries(&path) } else { 0 },
+                path,
+            });
         }
 
-        let done = match paths.len() {
-            0 => {
+        let done = match found.as_slice() {
+            [] => {
                 self.notify(Tone::Info, "nothing to remove");
-                return;
+                return Ok(());
             }
-            1 if folders.is_empty() => format!("removed {}", args_name(&paths[0])),
-            1 => format!("removed {}/", folders[0].0.trim_end_matches('/')),
-            count => format!("removed {count} items"),
+            [target] if target.is_dir => format!("removed {}/", target.name),
+            [target] => format!("removed {}", args_name(&target.path)),
+            _ => format!("removed {} items", found.len()),
         };
-        if folders.is_empty() {
-            self.remove(&paths, &done);
-            return;
+        if found.iter().any(|target| target.is_dir) {
+            self.removal = Some(PendingRemoval {
+                targets: found,
+                done,
+            });
+            return Ok(());
         }
-        let targets = paths
-            .into_iter()
-            .zip(names)
-            .map(|(path, name)| {
-                let folder = folders.iter().find(|(folder, _)| *folder == name);
-                RemovalTarget {
-                    path,
-                    name: name.trim_end_matches('/').to_string(),
-                    is_dir: folder.is_some(),
-                    inside: folder.map_or(0, |(_, count)| *count),
-                }
-            })
-            .collect();
-        self.removal = Some(PendingRemoval { targets, done });
+        let paths: Vec<PathBuf> = found.into_iter().map(|target| target.path).collect();
+        self.remove(&paths, &done)
     }
 
-    fn remove(&mut self, paths: &[PathBuf], done: &str) {
+    fn remove(&mut self, paths: &[PathBuf], done: &str) -> Result<(), Refusal> {
         for path in paths {
             let is_dir = fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir());
             let removed = if is_dir {
@@ -508,159 +507,151 @@ impl DirTerminal {
             } else {
                 fs::remove_file(path)
             };
-            if let Err(e) = removed {
-                self.notify(
+            removed.map_err(|e| {
+                (
                     Tone::Error,
                     format!("cannot remove {} — {e}", args_name(path)),
-                );
-                return;
-            }
+                )
+            })?;
         }
         self.notify(Tone::Success, done);
+        Ok(())
     }
 
     /// `mkdir <path>`: creates the folder and any missing parents, like
     /// `mkdir -p`, but refuses one that already exists so a typo can't pass
     /// silently. It stays in the current folder; `cd` moves.
-    fn make_dir(&mut self, target: &str) {
+    fn make_dir(&mut self, target: PathArg) -> Result<(), Refusal> {
+        let path = self.resolve(&target);
+        let target = target.text;
         if target.is_empty() {
-            self.notify(Tone::Warning, "mkdir needs a name — mkdir <path>");
-            return;
+            return Err((
+                Tone::Warning,
+                "mkdir needs a name — mkdir <path>".to_string(),
+            ));
         }
-        let path = self.resolve(target);
         if path.exists() {
             let what = if path.is_dir() { "folder" } else { "file" };
-            self.notify(Tone::Error, format!("a {what} already exists — {target}"));
-            return;
+            return Err((Tone::Error, format!("a {what} already exists — {target}")));
         }
-        match fs::create_dir_all(&path) {
-            Ok(()) => self.notify(Tone::Success, format!("created {target}")),
-            Err(e) => self.notify(Tone::Error, format!("cannot create {target} — {e}")),
-        }
+        fs::create_dir_all(&path)
+            .map_err(|e| (Tone::Error, format!("cannot create {target} — {e}")))?;
+        self.notify(Tone::Success, format!("created {target}"));
+        Ok(())
     }
 
     /// A typed path, against the current folder unless it is absolute or
-    /// starts at `~/`.
-    fn resolve(&self, target: &str) -> PathBuf {
-        if let Some(rest) = target.strip_prefix("~/")
-            && let Some(home) = std::env::var_os("HOME")
+    /// starts at `~`.
+    fn resolve(&self, target: &PathArg) -> PathBuf {
+        if target.home
+            && let Some(home) = home_dir()
         {
-            return PathBuf::from(home).join(rest);
+            let rest = target.text[1..].trim_start_matches('/');
+            return if rest.is_empty() {
+                home
+            } else {
+                home.join(rest)
+            };
         }
-        self.cur_dir.join(target)
+        self.cur_dir.join(&target.text)
     }
 
+    /// `Tab`: completes the path being typed up to where its matches differ
+    /// and lists them; pressing it again goes through them one by one.
     fn autocomplete(&mut self) {
-        // Repeated Tab presses cycle through every match after the first press
-        // completed the common prefix.
-        if let Some(completion) = self.completion.take() {
-            let (is_dir, name) = &completion.matches[completion.next];
-            let next = (completion.next + 1) % completion.matches.len();
-            let slash = if *is_dir { "/" } else { "" };
-            self.set_input(&format!(
-                "{}{}{name}{slash}",
-                completion.head, completion.dir_part
-            ));
-            self.show_matches(&completion.matches, &completion.dir_part);
-            self.completion = Some(Completion { next, ..completion });
+        if let Some(list) = &mut self.listing
+            && let Some(head) = list.cycling.clone()
+        {
+            let pick = list.pick_next();
+            let line = head + &list.typed_path(pick);
+            self.set_input(&line);
             return;
         }
 
-        let line = self.input_area.lines().join("");
-
-        // `mkdir` completes the existing folders of the path it extends; `rm`
-        // completes files too, in whichever of its arguments is last.
-        let (head, prefix, with_files) = if line.starts_with("rm ") {
-            let split = line.rfind(' ').map_or(0, |index| index + 1);
-            (&line[..split], &line[split..], true)
-        } else if let Some(command) = ["cd ", "mkdir "]
-            .into_iter()
-            .find(|command| line.starts_with(command))
-        {
-            (command, &line[command.len()..], false)
-        } else {
+        // `cd`, `ls` and `mkdir` complete folders; `rm` files too, in
+        // whichever of its arguments is last.
+        let Some(slot) = path_slot(&self.text()).filter(|slot| slot.begun) else {
             return;
         };
-        if prefix.starts_with('-') {
+        if slot.typed.home && slot.typed.text == "~" {
+            self.set_input(&format!("{}~/", slot.head));
+            self.history_cursor = None;
+            self.close_list();
             return;
         }
 
         // Split the typed path into the directory to search and the fragment
         // being completed: "cp/qu" → ("cp/", "qu"); "quis" → ("", "quis").
-        let (dir_part, fragment) = match prefix.rfind('/') {
-            Some(index) => (&prefix[..=index], &prefix[index + 1..]),
-            None => ("", prefix),
+        let split = slot.typed.text.rfind('/').map_or(0, |index| index + 1);
+        let (dir_part, fragment) = slot.typed.text.split_at(split);
+        let base = PathArg {
+            text: dir_part.to_string(),
+            home: slot.typed.home,
         };
-
-        let search_dir = if dir_part.is_empty() {
-            self.cur_dir.clone()
-        } else if let Some(rest) = dir_part.strip_prefix("~/") {
-            match std::env::var_os("HOME") {
-                Some(home) => PathBuf::from(home).join(rest),
-                None => return,
-            }
-        } else {
-            let path = PathBuf::from(dir_part);
-            if path.is_absolute() {
-                path
-            } else {
-                self.cur_dir.join(dir_part)
-            }
-        };
-
-        let Ok(entries) = fs::read_dir(&search_dir) else {
+        let search_dir = self.resolve(&base);
+        let Ok(mut matches) = read_entries(&search_dir) else {
             return;
         };
-
         let needle = fragment.to_lowercase();
-        let mut matches: Vec<(bool, String)> = entries
-            .flatten()
-            .map(|entry| {
-                (
-                    entry.path().is_dir(),
-                    entry.file_name().to_string_lossy().to_string(),
-                )
-            })
-            .filter(|(is_dir, name)| {
-                (*is_dir || with_files)
-                    && name.to_lowercase().starts_with(&needle)
-                    && (!name.starts_with('.') || fragment.starts_with('.'))
-            })
-            .collect();
-        matches.sort();
-
+        matches.retain(|entry| {
+            (entry.is_dir || slot.with_files)
+                && entry.typeable()
+                && entry.name.to_lowercase().starts_with(&needle)
+                && (!entry.name.starts_with('.') || fragment.starts_with('.'))
+        });
         if matches.is_empty() {
             return;
         }
+        sort(&mut matches);
 
-        let names: Vec<String> = matches.iter().map(|(_, name)| name.clone()).collect();
-        let extension = common_extension(&names);
-        self.set_input(&format!("{head}{dir_part}{extension}"));
+        let names: Vec<String> = matches.iter().map(|entry| entry.name.clone()).collect();
+        let mut completed = base.with(&common_extension(&names));
         self.history_cursor = None;
-
-        if let [(is_dir, _)] = matches.as_slice() {
-            if *is_dir {
-                self.input_area.insert_str("/");
+        if let [only] = matches.as_slice() {
+            if only.is_dir {
+                completed.text.push('/');
             }
-            self.clear_output();
+            self.close_list();
         } else {
-            self.show_matches(&matches, dir_part);
-            self.completion = Some(Completion {
-                head: head.to_string(),
-                dir_part: dir_part.to_string(),
-                matches,
-                next: 0,
-            });
+            let folder = fs::canonicalize(&search_dir).unwrap_or(search_dir);
+            let mut list = Listing::new(home_relative(&folder), base, matches);
+            list.cycling = Some(slot.head.clone());
+            self.listing = Some(list);
+        }
+        self.set_input(&format!("{}{}", slot.head, completed.typed()));
+    }
+
+    fn stop_cycling(&mut self) {
+        if let Some(list) = &mut self.listing {
+            list.stop_cycling();
         }
     }
 
-    fn show_matches(&mut self, matches: &[(bool, String)], dir_part: &str) {
-        self.list(
-            matches
-                .iter()
-                .map(|(is_dir, name)| (*is_dir, format!("{dir_part}{name}")))
-                .collect(),
-        );
+    /// Whether a click on a listed entry types its path: folders always,
+    /// files only after `rm`, the one command that takes them.
+    pub fn can_choose(&self, entry: &Entry) -> bool {
+        let takes_files = || {
+            let (words, _) = split_words(&self.text());
+            words.first().is_some_and(|command| command.text == "rm")
+        };
+        entry.typeable() && (entry.is_dir || takes_files())
+    }
+
+    /// A click on a listed entry: its path takes the place of the one being
+    /// typed, or starts a `cd`. It only types; `Enter` is the user's.
+    pub fn choose(&mut self, index: usize) {
+        let Some(list) = &self.listing else {
+            return;
+        };
+        let clickable = |entry: &&Entry| self.can_choose(entry);
+        if list.entries.get(index).filter(clickable).is_none() {
+            return;
+        }
+        let head = path_slot(&self.text()).map_or("cd ".to_string(), |slot| slot.head);
+        let line = head + &list.typed_path(index);
+        self.set_input(&line);
+        self.history_cursor = None;
+        self.stop_cycling();
     }
 
     fn set_input(&mut self, text: &str) {
@@ -681,7 +672,7 @@ impl DirTerminal {
         };
         self.history_cursor = Some(index);
         self.set_input(&self.history[index].clone());
-        self.completion = None;
+        self.stop_cycling();
     }
 
     fn history_down(&mut self) {
@@ -695,8 +686,41 @@ impl DirTerminal {
             self.history_cursor = None;
             self.set_input("");
         }
-        self.completion = None;
+        self.stop_cycling();
     }
+}
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+/// The one path `command` takes. Several plain words are one name with
+/// spaces; when some of them are quoted, that is no longer a safe guess.
+fn one_path(command: &str, line: &str, words: &[Word]) -> Result<PathArg, Refusal> {
+    if words.len() > 1 && words.iter().any(|word| word.quoted) {
+        return Err((
+            Tone::Warning,
+            format!("{command} takes one path — quote all of it"),
+        ));
+    }
+    Ok(joined(line, words))
+}
+
+/// `path` without links and `..`, or why it is no folder.
+fn existing_folder(path: &Path, typed: &PathArg) -> Result<PathBuf, Refusal> {
+    match path.canonicalize() {
+        Ok(folder) if folder.is_dir() => Ok(folder),
+        Ok(_) => Err((Tone::Error, format!("not a directory — {}", typed.text))),
+        Err(_) => Err((Tone::Error, format!("no such directory — {}", typed.text))),
+    }
+}
+
+fn read_entries(folder: &Path) -> std::io::Result<Vec<Entry>> {
+    let entries = fs::read_dir(folder)?.flatten().map(|entry| Entry {
+        is_dir: entry.path().is_dir(),
+        name: entry.file_name().to_string_lossy().to_string(),
+    });
+    Ok(entries.collect())
 }
 
 /// The path with the home folder as `~`.
@@ -786,64 +810,6 @@ pub fn file_icon(is_dir: bool, name: &str) -> (&'static str, ratatui::style::Col
     }
 }
 
-/// The output row: a message with its tone's glyph, or a listing as icon +
-/// name pairs, cut off with a count of what did not fit.
-fn output_line(output: &DirOutput, row: Rect, now: Instant) -> Line<'static> {
-    let width = row.width as usize;
-    if output.entries.is_empty() {
-        return Line::from(vec![
-            Span::styled(
-                format!("{} ", output.tone.glyph(now, now)),
-                Style::new().fg(output.tone.color()).bold(),
-            ),
-            Span::styled(
-                ui::truncate_revealing(&output.text, width.saturating_sub(2), row, "Output"),
-                Style::new().fg(theme::text()),
-            ),
-        ]);
-    }
-    let mut spans = Vec::new();
-    let mut used = 0usize;
-    for (index, (is_dir, name)) in output.entries.iter().enumerate() {
-        let (icon, color) = file_icon(*is_dir, name);
-        let name = if *is_dir {
-            format!("{name}/")
-        } else {
-            name.clone()
-        };
-        let cell = format!("{icon} {name}    ");
-        let rest = output.entries.len() - index;
-        let note = format!("+{rest} more");
-        if rest > 1 && used + cell.width() + note.width() > width {
-            spans.push(Span::styled(note, Style::new().fg(theme::faint())));
-            let listing: Vec<String> = output
-                .entries
-                .iter()
-                .map(|(is_dir, name)| {
-                    if *is_dir {
-                        format!("{name}/")
-                    } else {
-                        name.clone()
-                    }
-                })
-                .collect();
-            ui::reveal(row, "Listing", &listing.join("\n"));
-            break;
-        }
-        used += cell.width();
-        spans.push(Span::styled(format!("{icon} "), Style::new().fg(color)));
-        spans.push(Span::styled(
-            format!("{name}    "),
-            Style::new().fg(if *is_dir {
-                theme::text()
-            } else {
-                theme::muted()
-            }),
-        ));
-    }
-    Line::from(spans)
-}
-
 /// How many folder confirmations count up to before saying "N+".
 pub const COUNT_LIMIT: usize = 10_000;
 
@@ -918,8 +884,24 @@ mod tests {
     }
 
     fn run(dir: &mut DirTerminal, command: &str) {
-        dir.input_area.insert_str(command);
+        dir.set_input(command);
         dir.handle_event(key(KeyCode::Enter));
+    }
+
+    /// The names on the list, folders with a `/`.
+    fn listed(dir: &DirTerminal) -> Vec<String> {
+        let list = dir.listing.as_ref().expect("the list is open");
+        let slash = |entry: &Entry| if entry.is_dir { "/" } else { "" };
+        list.entries
+            .iter()
+            .map(|entry| format!("{}{}", entry.name, slash(entry)))
+            .collect()
+    }
+
+    /// Clicks the entry called `name`, as [`listed`] writes it.
+    fn choose(dir: &mut DirTerminal, name: &str) {
+        let index = listed(dir).iter().position(|entry| entry == name);
+        dir.choose(index.expect(name));
     }
 
     #[test]
@@ -931,12 +913,37 @@ mod tests {
         let mut dir = DirTerminal::new(root.clone());
 
         run(&mut dir, "ls");
-        let output = dir.output.as_ref().unwrap();
-        assert_eq!(output.tone, Tone::Info);
-        assert_eq!(
-            output.entries,
-            [(true, "round912".to_string()), (false, "A.cpp".to_string())]
-        );
+        assert_eq!(listed(&dir), ["round912/", "A.cpp"]);
+        assert_eq!(dir.take_notice(), None);
+
+        run(&mut dir, "ls -a");
+        assert_eq!(listed(&dir), ["round912/", ".hidden", "A.cpp"]);
+
+        fs::write(root.join("round912/B.cpp"), "").unwrap();
+        fs::write(root.join("round912/.git"), "").unwrap();
+        for command in ["ls -a round912", "ls round912/ -a", "ls -a 'round912'"] {
+            run(&mut dir, command);
+            assert_eq!(listed(&dir), [".git", "B.cpp"], "{command}");
+            assert_eq!(dir.cur_dir, root, "ls does not move");
+        }
+
+        for (command, tone, text) in [
+            ("ls -l", Tone::Warning, "unknown option -l — ls takes -a"),
+            ("ls cp", Tone::Error, "no such directory — cp"),
+            ("ls A.cpp", Tone::Error, "not a directory — A.cpp"),
+        ] {
+            run(&mut dir, command);
+            assert!(dir.listing.is_none(), "{command}");
+            assert_eq!(dir.take_notice(), Some((tone, text.to_string())));
+            assert_eq!(typed(&dir), command, "it stays to be corrected");
+        }
+
+        fs::create_dir_all(root.join("empty")).unwrap();
+        run(&mut dir, "ls empty");
+        assert!(dir.listing.is_none());
+        let empty = "empty directory".to_string();
+        assert_eq!(dir.take_notice(), Some((Tone::Info, empty)));
+        assert_eq!(typed(&dir), "");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -949,15 +956,32 @@ mod tests {
         run(&mut dir, "cd round912");
         assert!(dir.cur_dir.ends_with("round912"));
         assert!(dir.changed_at.is_some());
-        assert!(dir.output.is_none(), "a successful cd prints nothing");
+        assert!(dir.take_notice().is_none(), "a successful cd is silent");
 
         run(&mut dir, "cd nowhere");
-        let output = dir.output.as_ref().unwrap();
-        assert_eq!(output.tone, Tone::Error);
-        assert_eq!(output.text, "no such directory — nowhere");
+        assert_eq!(
+            dir.take_notice(),
+            Some((Tone::Error, "no such directory — nowhere".to_string()))
+        );
+        assert_eq!(typed(&dir), "cd nowhere");
+        assert_eq!(dir.input_area.cursor(), (0, 10), "the cursor is at the end");
 
         run(&mut dir, "frobnicate");
-        assert_eq!(dir.output.as_ref().unwrap().tone, Tone::Warning);
+        assert_eq!(dir.take_notice().map(|(tone, _)| tone), Some(Tone::Warning));
+        assert_eq!(typed(&dir), "frobnicate");
+
+        run(&mut dir, "pwd");
+        let here = dir.cur_dir.display().to_string();
+        assert_eq!(dir.take_notice(), Some((Tone::Info, here)));
+        assert_eq!(typed(&dir), "");
+
+        // Nothing but the folder's name is read from the real home.
+        let home = home_dir().unwrap().canonicalize().unwrap();
+        for command in ["cd ~", "cd ~/", "cd"] {
+            dir.cur_dir = root.clone();
+            run(&mut dir, command);
+            assert_eq!(dir.cur_dir, home, "{command}");
+        }
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -973,7 +997,6 @@ mod tests {
             dir.take_notice(),
             Some((Tone::Success, "created round912/div2".to_string()))
         );
-        assert!(dir.output.is_none(), "the result goes to the console");
         assert_eq!(dir.cur_dir, root, "mkdir does not move");
 
         run(&mut dir, "mkdir round912");
@@ -994,7 +1017,7 @@ mod tests {
         run(&mut dir, "mkdir");
         assert_eq!(dir.take_notice().map(|(tone, _)| tone), Some(Tone::Warning));
 
-        dir.input_area.insert_str("mkdir rou");
+        dir.set_input("mkdir rou");
         dir.handle_event(tab());
         assert_eq!(typed(&dir), "mkdir round912/", "mkdir completes parents");
 
@@ -1090,7 +1113,7 @@ mod tests {
         fs::create_dir_all(root.join("cp")).unwrap();
         let mut dir = DirTerminal::new(root.join("cp").canonicalize().unwrap());
 
-        for command in ["rm -rf .", "rm -rf ..", "rm -rf /"] {
+        for command in ["rm -rf .", "rm -rf ..", "rm -rf /", "rm -r '..'"] {
             run(&mut dir, command);
             let (tone, text) = dir.take_notice().unwrap();
             assert_eq!(tone, Tone::Error, "{command}");
@@ -1100,6 +1123,14 @@ mod tests {
             );
         }
         assert!(root.join("cp").exists());
+
+        for command in ["rm -r ~", "rm -rf ~/", "rm -r ~/."] {
+            run(&mut dir, command);
+            let (tone, text) = dir.take_notice().unwrap();
+            assert_eq!(tone, Tone::Error, "{command}");
+            assert!(text.contains("your home folder"), "{command}: {text}");
+            assert!(dir.removal().is_none(), "{command}");
+        }
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -1146,15 +1177,7 @@ mod tests {
         dir.handle_event(tab());
         assert_eq!(typed(&dir), "cd cp/qu");
 
-        let names: Vec<_> = dir
-            .output
-            .as_ref()
-            .unwrap()
-            .entries
-            .iter()
-            .map(|(_, name)| name.clone())
-            .collect();
-        assert_eq!(names, ["cp/questions", "cp/quiz"]);
+        assert_eq!(listed(&dir), ["questions/", "quiz/"], "only the names");
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -1190,6 +1213,186 @@ mod tests {
         assert_eq!(typed(&dir), "cd cp/quiz/");
         dir.handle_event(tab());
         assert_eq!(typed(&dir), "cd cp/questions/", "cycling wraps around");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn paths_with_spaces_work_in_every_command() {
+        let root = temp_dir("spaces").canonicalize().unwrap();
+        let mut dir = DirTerminal::new(root.clone());
+
+        run(&mut dir, "mkdir My Folder");
+        run(&mut dir, r#"mkdir "My Folder/a b""#);
+        run(&mut dir, r"mkdir My\ Folder/c\'d");
+        assert!(root.join("My Folder/a b").is_dir());
+        assert!(root.join("My Folder/c'd").is_dir());
+
+        for command in [
+            "cd My Folder",
+            "cd 'My Folder'",
+            "cd \"My Folder\"",
+            r"cd My\ Folder/",
+        ] {
+            dir.cur_dir = root.clone();
+            run(&mut dir, command);
+            assert_eq!(dir.cur_dir, root.join("My Folder"), "{command}");
+        }
+        dir.cur_dir = root.clone();
+        for command in ["ls My Folder", "ls -a 'My Folder'"] {
+            run(&mut dir, command);
+            assert_eq!(listed(&dir), ["a b/", "c'd/"], "{command}");
+        }
+
+        for command in ["mkdir \"a b", "mkdir Tom's", "mkdir x\\"] {
+            dir.take_notice();
+            run(&mut dir, command);
+            let (tone, text) = dir.take_notice().unwrap();
+            assert_eq!(tone, Tone::Error, "{command}");
+            assert!(text.contains("nothing was run"), "{command}: {text}");
+            assert_eq!(typed(&dir), command);
+        }
+        run(&mut dir, r#"mkdir "a b" c"#);
+        assert_eq!(dir.take_notice().map(|(tone, _)| tone), Some(Tone::Warning));
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1, "nothing was made");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rm_joins_words_only_when_they_are_quoted() {
+        let root = temp_dir("rm_quotes");
+        let all = ["My Folder", "My", "Folder"];
+        let mut dir = DirTerminal::new(root.clone());
+        for command in [
+            r#"rm -r "My Folder""#,
+            "rm -r 'My Folder'",
+            r"rm -r My\ Folder",
+        ] {
+            for name in all {
+                fs::create_dir_all(root.join(name)).unwrap();
+            }
+            run(&mut dir, command);
+            let names: Vec<_> = dir.removal().unwrap().iter().map(|t| &t.name).collect();
+            assert_eq!(names, ["My Folder"], "{command}");
+            assert_eq!(typed(&dir), "", "opening the sheet counts as worked");
+            dir.handle_event(key(KeyCode::Enter));
+            assert!(!root.join("My Folder").exists(), "{command}");
+            assert!(root.join("My").exists() && root.join("Folder").exists());
+        }
+
+        run(&mut dir, "rm -r My Folder");
+        assert_eq!(dir.removal().unwrap().len(), 2, "two paths, as ever");
+        dir.handle_event(key(KeyCode::Esc));
+
+        dir.take_notice();
+        for command in ["rm -r \"My", "rm -r My 'My Folder'", "rm My"] {
+            run(&mut dir, command);
+            assert!(dir.removal().is_none(), "{command}");
+            assert_eq!(dir.take_notice().unwrap().0, Tone::Error, "{command}");
+            assert_eq!(typed(&dir), command);
+            assert!(root.join("My").exists(), "{command}");
+        }
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn tab_reads_quotes_and_writes_backslashes() {
+        let root = temp_dir("tab_quotes");
+        fs::create_dir_all(root.join("My Folder/Sub One")).unwrap();
+        fs::write(root.join("My Folder/it's.txt"), "").unwrap();
+        let mut dir = DirTerminal::new(root.clone());
+        let mut complete = |line: &str| {
+            dir.set_input(line);
+            dir.handle_event(tab());
+            typed(&dir)
+        };
+
+        for line in [
+            "cd M",
+            "cd My Fo",
+            r"cd My\ Fo",
+            r"cd My\ ",
+            "cd \"My F",
+            "cd 'My ",
+        ] {
+            assert_eq!(complete(line), r"cd My\ Folder/", "{line}");
+        }
+        assert_eq!(complete("ls "), r"ls My\ Folder/");
+        assert_eq!(complete("ls -a m"), r"ls -a My\ Folder/");
+        let nested = r"cd My\ Folder/Sub\ One/";
+        for line in [r"cd My\ Folder/s", "cd \"My Folder/Su", "cd My Folder/S"] {
+            assert_eq!(complete(line), nested, "{line}");
+        }
+        assert_eq!(
+            complete("rm x.cpp 'My Folder/i"),
+            r"rm x.cpp My\ Folder/it\'s.txt"
+        );
+        assert_eq!(complete("cd ~"), "cd ~/");
+        assert_eq!(complete("rm -r"), "rm -r", "nothing to complete yet");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_click_replaces_the_path_being_typed() {
+        let root = temp_dir("choose");
+        for folder in ["cp/round912", "My Folder", "~", "-x"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        fs::write(root.join("A.cpp"), "").unwrap();
+        let mut dir = DirTerminal::new(root.clone());
+
+        for (line, chosen) in [
+            ("", "cd cp/"),
+            ("cd", "cd cp/"),
+            ("cd ro", "cd cp/"),
+            ("cd My Fo", "cd cp/"),
+            ("cd \"My Fo", "cd cp/"),
+            ("ls -a", "ls -a cp/"),
+            ("ls -a ro", "ls -a cp/"),
+            ("mkdir ro", "mkdir cp/"),
+            ("rm -r", "rm -r cp/"),
+            ("rm -r a ro", "rm -r a cp/"),
+            (r"rm -r a\ b ro", r"rm -r a\ b cp/"),
+            ("rm -r a ", "rm -r a cp/"),
+            ("pwd", "cd cp/"),
+            ("frobnicate x", "cd cp/"),
+        ] {
+            run(&mut dir, "ls");
+            dir.set_input(line);
+            choose(&mut dir, "cp/");
+            assert_eq!(typed(&dir), chosen, "{line}");
+            // Another one takes its place.
+            choose(&mut dir, "My Folder/");
+            assert_eq!(typed(&dir), chosen.replace("cp/", r"My\ Folder/"), "{line}");
+            assert_eq!(dir.cur_dir, root, "nothing ran");
+        }
+
+        // Names that would mean something else are written so that they
+        // don't.
+        for (name, chosen) in [("~/", r"cd \~/"), ("-x/", "cd ./-x/")] {
+            dir.cur_dir = root.clone();
+            run(&mut dir, "ls");
+            choose(&mut dir, name);
+            assert_eq!(typed(&dir), chosen);
+            dir.handle_event(key(KeyCode::Enter));
+            assert_eq!(dir.cur_dir, root.join(name).canonicalize().unwrap());
+        }
+
+        // A file is only ever a path for `rm`.
+        dir.cur_dir = root.clone();
+        run(&mut dir, "ls");
+        choose(&mut dir, "A.cpp");
+        assert_eq!(typed(&dir), "");
+        dir.set_input("rm x ");
+        choose(&mut dir, "A.cpp");
+        assert_eq!(typed(&dir), "rm x A.cpp");
+
+        run(&mut dir, "ls cp");
+        choose(&mut dir, "round912/");
+        assert_eq!(typed(&dir), "cd cp/round912/");
 
         let _ = fs::remove_dir_all(&root);
     }

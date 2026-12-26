@@ -14,6 +14,8 @@ pub(in crate::helper) enum Sheet {
     Delete,
     Revert,
     Remove,
+    /// What `ls` or `Tab` found; the command line keeps the keyboard.
+    List,
     Quit,
     Pane,
 }
