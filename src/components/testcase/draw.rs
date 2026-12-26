@@ -15,11 +15,14 @@ use super::{
     ActiveBox, CaseFocus, CaseVerdict, CaseView, RunState, TestCase,
     layout::{
         BOX_EDGE, BOX_FRAME_ROWS, BOX_GAP, BOX_PAD_X, CARD_GAP, CARD_PAD_RIGHT, HEADER_GAP,
-        HEADER_ROWS, ICON_GAP, ICON_WIDTH, LABEL_COLUMN, LABEL_START, VERDICT_GAP, text_area,
+        HEADER_ROWS, LABEL_COLUMN, LABEL_START, VERDICT_GAP, text_area,
     },
     output::{pane_lines, pane_lines_cut},
 };
-use crate::components::{icons, motion, status, theme, ui, ui::CaseAction};
+use crate::components::{
+    icons, motion, status, theme, ui,
+    ui::{CaseAction, ICON_GAP, ICON_WIDTH},
+};
 
 /// The glyphs of a pane's left edge and floor.
 const FRAME: ratatui::widgets::BorderType = ratatui::widgets::BorderType::QuadrantInside;

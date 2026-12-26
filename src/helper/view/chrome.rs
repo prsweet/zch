@@ -1,7 +1,7 @@
-//! The frame around the work: header, progress rule, submissions, buttons,
-//! console.
+//! The frame around the work: header, progress rule, submissions, console.
 
 use super::*;
+use crate::components::icons;
 
 /// Opens help from anywhere: Ctrl-H is never text. Option-H works too,
 /// where the terminal delivers it.
@@ -10,10 +10,10 @@ pub(in crate::helper) const HELP_KEY: &str = "Ctrl-H";
 /// Nerd Font powerline arrow: closes the mode segment into the console.
 const SEGMENT_END: &str = "\u{e0b0}";
 
-/// Keys and what they do, as the buttons and the help name them.
+/// Keys and what they do, as buttons and the help name them.
 type Keys = &'static [(&'static str, &'static str)];
 
-// The buttons of the action row. The help lists the same ones first.
+// What the console has an icon or a button for. The help lists it first.
 const CASE_KEYS: Keys = &[("r", "run all"), ("s", "submit"), ("a", "add")];
 /// Without cases the program runs live.
 const EMPTY_KEYS: Keys = &[("r", "run"), ("s", "submit"), ("a", "add")];
@@ -28,6 +28,36 @@ const GENERAL_KEYS: Keys = &[
     ("n", "what's new"),
     ("q", "quit"),
 ];
+
+/// An icon of the console, and its name under the pointer.
+struct ConsoleIcon {
+    icon: &'static str,
+    color: fn() -> Color,
+    key: &'static str,
+    name: &'static str,
+}
+
+const fn console_icon(
+    icon: &'static str,
+    color: fn() -> Color,
+    key: &'static str,
+    name: &'static str,
+) -> ConsoleIcon {
+    ConsoleIcon {
+        icon,
+        color,
+        key,
+        name,
+    }
+}
+
+const RUN_ALL: ConsoleIcon = console_icon(icons::RUN_ALL, theme::accent, "r", "run all");
+/// Without cases.
+const RUN: ConsoleIcon = console_icon(icons::RUN, theme::accent, "r", "run");
+const STOP: ConsoleIcon = console_icon(icons::STOP, theme::error, "Esc", "cancel run");
+const SUBMIT: ConsoleIcon = console_icon(icons::SUBMIT, theme::purple, "s", "submit");
+const ADD: ConsoleIcon = console_icon(icons::ADD, theme::accent, "a", "add a case");
+const HELP: ConsoleIcon = console_icon(icons::HELP, theme::accent, HELP_KEY, "help");
 
 impl Helper {
     /// The header on the raised surface. Full puts the app bar above the
@@ -235,7 +265,7 @@ impl Helper {
     pub(in crate::helper) fn submissions_viewport(&self) -> usize {
         match self.submissions_area.height {
             0 => SUBMISSION_VIEWPORT,
-            // Without the title row.
+            // Without the title's line.
             rows => rows as usize - 1,
         }
     }
@@ -270,28 +300,7 @@ impl Helper {
         }
     }
 
-    /// The buttons for what is on screen now, floating in the middle of
-    /// `row`. The row keeps its place without any: while typing, and under a
-    /// sheet, which has its own.
-    pub(in crate::helper) fn draw_actions(&self, frame: &mut Frame, row: Rect) {
-        if row.is_empty() || self.open_sheet().is_some() || self.typing_exit().is_some() {
-            return;
-        }
-        let chips = self.action_keys().iter().filter_map(|(key, label)| {
-            let press = ui::hinted_key(key)?;
-            Some((press, *label, ui::chip_width(press.code, label)))
-        });
-        let chips: Vec<_> = chips.collect();
-        let gaps = chips.len().saturating_sub(1) as u16 * ui::BUTTON_GAP;
-        let width = chips.iter().map(|(_, _, width)| width).sum::<u16>() + gaps;
-        let mut x = row.x + row.width.saturating_sub(width) / 2;
-        for (press, label, width) in chips {
-            let area = Rect { x, width, ..row }.intersection(row);
-            ui::chip(frame, area, press, label);
-            x += width + ui::BUTTON_GAP;
-        }
-    }
-
+    /// What can be done now, as the help lists it first.
     fn action_keys(&self) -> Keys {
         match self.input_mode {
             InputMode::DeleteSelect => DELETE_KEYS,
@@ -313,8 +322,8 @@ impl Helper {
                 .is_some_and(|s| s.alive && !s.stopping)
     }
 
-    /// A title row that says how many are still out, then one row per
-    /// submission, newest first: its state glyph and problem, what the judge
+    /// A line with the title that says how many are still out, then one row
+    /// per submission, newest first: its state glyph and problem, what the judge
     /// says, and how long so far while it is out.
     pub(in crate::helper) fn draw_submissions(
         &mut self,
@@ -335,14 +344,20 @@ impl Helper {
             0 => format!("{total} done"),
             n => format!("{n} judging · {} done", total - n),
         };
-        ui::row(
-            frame,
-            inset(Rect { height: 1, ..area }),
-            Line::from(Span::styled(
-                "Submissions",
-                Style::new().fg(theme::muted()).bold(),
-            )),
-            Line::from(Span::styled(count, Style::new().fg(theme::faint()))),
+        let title = "Submissions";
+        let line = inset(Rect { height: 1, ..area });
+        // Besides them: two cells of line at both ends, and four spaces.
+        let rest = (line.width as usize).saturating_sub(title.width() + count.width() + 8);
+        let rule = |cells: usize| Span::styled("─".repeat(cells), Style::new().fg(theme::border()));
+        frame.render_widget(
+            Line::from(vec![
+                rule(2),
+                Span::styled(format!(" {title} "), Style::new().fg(theme::muted()).bold()),
+                rule(rest),
+                Span::styled(format!(" {count} "), Style::new().fg(theme::faint())),
+                rule(2),
+            ]),
+            line,
         );
 
         let area = Rect {
@@ -426,7 +441,8 @@ impl Helper {
     }
 
     /// The console: a segment in the mode's colour, the latest message, and
-    /// on the right help, with the way out of typing beside it.
+    /// on the right the icons, with the buttons in words before them. While
+    /// the pointer is on an icon, its name is in the message's place.
     pub(in crate::helper) fn draw_console(&mut self, frame: &mut Frame, row: Rect, now: Instant) {
         ui::fill(frame, row, theme::surface());
         let (mode, mode_rgb) = self.mode_badge();
@@ -443,13 +459,43 @@ impl Helper {
             Span::raw(" "),
         ];
         let prefix: usize = left.iter().map(Span::width).sum();
-        let room = (row.width as usize).saturating_sub(prefix + ui::GUTTER as usize);
 
-        let anchor = self.console_anchor();
-        let anchor = fit_keys(&anchor, room);
-        let anchor_width = keys_width(anchor);
-        // The message has whatever the buttons leave.
-        let message_room = room.saturating_sub(anchor_width + 2);
+        let icons = self.console_icons();
+        let icons_width = icons.len() as u16 * (ui::ICON_WIDTH + ui::ICON_GAP);
+        // The last icon itself is in line with the page, so the blank cell
+        // after it reaches into the gutter.
+        let icons_area = Rect {
+            x: row.right().saturating_sub(icons_width + ui::GUTTER - 1),
+            width: icons_width,
+            ..row
+        };
+        let room = (icons_area.x - row.x).saturating_sub(prefix as u16);
+        let words = self.console_words();
+        let words = fit_keys(&words, room as usize);
+        let words_width = keys_width(words) as u16;
+        let words_area = Rect {
+            x: icons_area.x - words_width,
+            width: words_width,
+            ..row
+        };
+        draw_keys(frame, words_area, words);
+        let name = draw_icons(frame, icons_area, &icons);
+
+        // The message has whatever they leave.
+        let message_room = room.saturating_sub(words_width + 1) as usize;
+        let left_area = Rect {
+            width: prefix as u16 + message_room as u16,
+            ..row
+        };
+        // A selection that is being dragged goes on over the message.
+        if let Some(name) = name.filter(|_| self.text_selection.is_none()) {
+            left.push(Span::styled(
+                ui::truncate(&name, message_room),
+                Style::new().fg(theme::muted()),
+            ));
+            frame.render_widget(Line::from(left), left_area);
+            return;
+        }
         let (message, elapsed) = self.status.line(message_room, self.motion.epoch, now);
         let mut message_width = message.width();
         // The text is the span after the glyph; when it was cut, the whole
@@ -477,21 +523,7 @@ impl Helper {
             left.extend(elapsed.spans);
         }
 
-        let inner = Rect {
-            width: row.width.saturating_sub(ui::GUTTER),
-            ..row
-        };
-        let left_area = Rect {
-            width: inner.width.saturating_sub(anchor_width as u16),
-            ..inner
-        };
-        let keys_area = Rect {
-            x: left_area.right(),
-            width: inner.width - left_area.width,
-            ..inner
-        };
         frame.render_widget(Line::from(left), left_area);
-        draw_keys(frame, keys_area, anchor);
         self.text_regions.push(Rect {
             x: row.x + prefix as u16,
             width: message_width as u16,
@@ -542,12 +574,43 @@ impl Helper {
         }
     }
 
-    /// The buttons the console never drops: the way out of a mode where
-    /// letters are text, and help unless it is open.
-    fn console_anchor(&self) -> Vec<(&'static str, &'static str)> {
-        let exit = self.typing_exit().map(|label| ("Esc", label));
-        let help = (!self.show_help).then_some((HELP_KEY, "help"));
-        exit.into_iter().chain(help).collect()
+    /// The icons at the right end of the console, help last unless it is
+    /// open. `None` keeps the cells of one free, so that nothing shifts.
+    fn console_icons(&self) -> Vec<Option<ConsoleIcon>> {
+        let mut icons = Vec::new();
+        if self.input_mode == InputMode::Normal
+            && self.open_sheet().is_none()
+            && self.active_problem.is_some()
+            && !self.session_waits()
+        {
+            icons.extend(if self.running {
+                [Some(STOP), None, None]
+            } else if self.tc_list.testcases.is_empty() {
+                [Some(RUN), Some(SUBMIT), Some(ADD)]
+            } else {
+                [Some(RUN_ALL), Some(SUBMIT), Some(ADD)]
+            });
+        }
+        if !self.show_help {
+            icons.push(Some(HELP));
+        }
+        icons
+    }
+
+    /// What has no icon: the way out of a mode where letters are text, and
+    /// the buttons of deleting and of a live session.
+    fn console_words(&self) -> Vec<(&'static str, &'static str)> {
+        if let Some(exit) = self.typing_exit() {
+            return vec![("Esc", exit)];
+        }
+        if self.open_sheet().is_some() {
+            return Vec::new();
+        }
+        match self.input_mode {
+            InputMode::DeleteSelect => DELETE_KEYS.to_vec(),
+            InputMode::Normal if self.session_waits() => SESSION_KEYS.to_vec(),
+            _ => Vec::new(),
+        }
     }
 
     /// How to leave a mode where letters are text.
@@ -667,6 +730,31 @@ fn draw_keys(frame: &mut Frame, row: Rect, pairs: &[(&str, &str)]) {
         }
         x += area.width + ui::BUTTON_GAP;
     }
+}
+
+/// The icons from the left end of `row`, each after a blank cell and pressing
+/// its key. Returns the name and key of the one under the pointer.
+fn draw_icons(frame: &mut Frame, row: Rect, icons: &[Option<ConsoleIcon>]) -> Option<String> {
+    let mut name = None;
+    let pitch = (ui::ICON_GAP + ui::ICON_WIDTH) as usize;
+    for (x, icon) in (row.x + ui::ICON_GAP..).step_by(pitch).zip(icons) {
+        let Some(icon) = icon else { continue };
+        let area = Rect {
+            x,
+            width: ui::ICON_WIDTH,
+            ..row
+        };
+        let lit = ui::hovered(area);
+        let (color, ground) = ((icon.color)(), theme::surface());
+        ui::icon(frame.buffer_mut(), area, icon.icon, color, ground, lit);
+        if let Some(press) = ui::hinted_key(icon.key) {
+            ui::press_area(area, press);
+        }
+        if lit {
+            name = Some(format!("{} · {}", icon.name, icon.key));
+        }
+    }
+    name
 }
 
 /// The header's wordmark: `zch` on a pill tinted with the theme's signature

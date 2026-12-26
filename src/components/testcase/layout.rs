@@ -40,10 +40,6 @@ pub(super) const BOX_GAP: u16 = 1;
 pub(super) const LABEL_START: u16 = 2;
 /// A case number is right-aligned in this; a third digit moves the icons.
 pub(super) const LABEL_COLUMN: u16 = 2;
-/// Each icon after the case number: the glyph between two blanks.
-pub(super) const ICON_WIDTH: u16 = 3;
-/// Blank cells before each icon.
-pub(super) const ICON_GAP: u16 = 1;
 /// Blank cells between the icons and a verdict that has to move for them.
 pub(super) const VERDICT_GAP: u16 = 2;
 /// Room right of the boxes, matching the room left of them.

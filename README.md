@@ -131,7 +131,7 @@ And these keys to `~/.config/zed/keymap.json`:
 
 After you move or rename a problems folder, run `zch sync` in it to link the files with your saved cases again.
 
-The buttons under the cases run all of them, submit, and add a case; the run, edit and delete icons after a case's number act on just that one. `[help]` (`Ctrl-H`) lists the keys for the mode you are in, and its lines can be clicked. Editing, interactive sessions, mouse support and the limits on large output are covered in [docs/usage.md](docs/usage.md).
+The icons at the right end of the bottom row run all cases, submit, add a case and open the help; rest the pointer on one to see its name and key. The run, edit and delete icons after a case's number act on just that one. The help (`Ctrl-H`) lists the keys for the mode you are in, and its lines can be clicked. Editing, interactive sessions, mouse support and the limits on large output are covered in [docs/usage.md](docs/usage.md).
 
 ## Configuration
 

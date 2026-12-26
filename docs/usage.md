@@ -4,7 +4,7 @@ Back to the [README](../README.md).
 
 ## Keys
 
-The buttons under the cases are the ones you need most: `run all`, `submit` and `add`, `cancel run` during a run, and the ones of an interactive session or of deleting while that is on. `Ctrl-H` or a click on `[help]` lists all keys for the mode you are in; click a line there to do what it says.
+The icons at the right end of the bottom row are what you need most: run all, submit, add a case and help. Rest the pointer on one to see its name and key in place of the message. During a run the first is stop, which cancels it. What has no icon is a button in words there, such as `[Esc to save]` while editing, or the ones of an interactive session or of deleting. `Ctrl-H` or a click on the question mark lists all keys for the mode you are in; click a line there to do what it says.
 
 | Key | Action |
 | --- | --- |
@@ -74,12 +74,12 @@ Cases are saved per folder and file name, so two files named `A.cpp` in differen
 
 ## Submissions
 
-Submissions show under the buttons, with the newest at the top, and the title says how many are still being judged. Each has its problem and status, and a clock while it is being judged. At most four show at once, fewer in a low window; the wheel scrolls to older ones. A long name or status is cut: double-click to read all of it.
+Submissions show above the bottom row, with the newest at the top, under a line that says how many are still being judged. Without any, there is no line. Each has its problem and status, and a clock while it is being judged. At most four show at once, fewer in a low window; the wheel scrolls to older ones. A long name or status is cut: double-click to read all of it.
 
 ## Mouse
 
 - **Rest the pointer** on the folder or the problem name in the header, or click it, to see it in full. Click the card to copy it; the folder is copied as a full path. zch does not need keyboard focus for this, as long as the terminal reports mouse movement to it.
-- **Click a button** under the cases, in the console or on a dialog, an icon of a case, or a line in the help. It acts when you let go, so sliding off is a way out. Dialogs need nothing but the mouse: a question has its buttons at the bottom right, the others close at the top right, and in the config you click a field, an arrow, or the `×` of a flag to remove it. Every button has a key that does the same; only removing a flag and running a single case need the mouse.
+- **Click an icon** of a case or in the bottom row, a button there or on a dialog, or a line in the help. It acts when you let go, so sliding off is a way out. Dialogs need nothing but the mouse: a question has its buttons at the bottom right, the others close at the top right, and in the config you click a field, an arrow, or the `×` of a flag to remove it. Every icon and button has a key that does the same; only removing a flag and running a single case need the mouse.
 - **Double-click** anything shown cut short to read it whole: a case box whose content does not fit, a capped output, a config error, a console message, a submission or a file listing. Text that already fits opens nothing.
 - In that viewer, scroll with the wheel, `↑` / `↓`, `←` / `→` and `PgUp` / `PgDn`, or drag either scrollbar. `Esc` closes it.
 - **Drag** across text inside a panel to select it; releasing copies it to the clipboard.

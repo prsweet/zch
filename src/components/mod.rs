@@ -212,6 +212,12 @@ pub mod icons {
     pub const RUN: &str = "\u{f04b}";
     pub const EDIT: &str = "\u{f040}";
     pub const DELETE: &str = "\u{f1f8}";
+    /// What the icons of the console do, with `RUN` while there are no cases.
+    pub const RUN_ALL: &str = "\u{f04e}";
+    pub const STOP: &str = "\u{f04d}";
+    pub const SUBMIT: &str = "\u{f1d8}";
+    pub const ADD: &str = "\u{f067}";
+    pub const HELP: &str = "\u{f128}";
     pub const EXPANDED: &str = "-";
     pub const COLLAPSED: &str = "+";
     pub const PROMPT: &str = "❯";

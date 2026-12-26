@@ -362,25 +362,6 @@ pub fn button_at(
             (faint, Style::new().fg(theme::muted()), accent, faint)
         }
     };
-    let mut spans = vec![Span::styled("[", brackets)];
-    spans.extend(label_spans(press, label, style, mark, hint_style));
-    spans.push(Span::styled("]", brackets));
-    // Over whatever is there, such as a long title.
-    frame.render_widget(Clear, area);
-    fill(frame, area, theme::surface());
-    frame.render_widget(Line::from(spans), area);
-    press_area(area, press);
-}
-
-/// The label of a button that presses `press`, and its key: marked in the
-/// label when it is part of it, after it otherwise.
-fn label_spans(
-    press: KeyEvent,
-    label: &str,
-    style: Style,
-    mark: Style,
-    hint_style: Style,
-) -> [Span<'static>; 4] {
     let marked = match press.code {
         KeyCode::Char(letter) if press.modifiers.is_empty() => {
             label.find(letter).map(|at| at..at + letter.len_utf8())
@@ -393,49 +374,19 @@ fn label_spans(
     if !hint.is_empty() {
         hint.insert(0, ' ');
     }
-    [
+    let spans = vec![
+        Span::styled("[", brackets),
         Span::styled(label[..marked.start].to_string(), style),
         Span::styled(label[marked.clone()].to_string(), mark),
         Span::styled(label[marked.end..].to_string(), style),
         Span::styled(hint, hint_style),
-    ]
-}
-
-/// The cells of ground left and right of a chip's label.
-const CHIP_PAD: u16 = 2;
-
-/// How wide the chip that presses `code` is: padding instead of brackets.
-pub fn chip_width(code: KeyCode, label: &str) -> u16 {
-    button_width(code, label) - 2 + CHIP_PAD * 2
-}
-
-/// A button that floats on the canvas: only its own ground sets it apart,
-/// and that lights up under the pointer.
-pub fn chip(frame: &mut Frame, area: Rect, press: KeyEvent, label: &str) {
-    let lit = hovered(area);
-    let (text, hint) = if lit {
-        (theme::text(), theme::muted())
-    } else {
-        (theme::muted(), theme::faint())
-    };
-    let style = Style::new().fg(text);
-    let mark = Style::new().fg(theme::accent()).bold();
-    fill(frame, area, chip_ground(lit));
-    let label_area = Rect {
-        x: area.x + CHIP_PAD,
-        ..area
-    }
-    .intersection(area);
-    let spans = label_spans(press, label, style, mark, Style::new().fg(hint));
-    frame.render_widget(Line::from(spans.to_vec()), label_area);
+        Span::styled("]", brackets),
+    ];
+    // Over whatever is there, such as a long title.
+    frame.render_widget(Clear, area);
+    fill(frame, area, theme::surface());
+    frame.render_widget(Line::from(spans), area);
     press_area(area, press);
-}
-
-/// A chip's ground: the surface, blended a little towards the text, as the
-/// surface alone is hard to tell from the canvas.
-pub fn chip_ground(lit: bool) -> Color {
-    let p = theme::p();
-    theme::blend(p.surface, p.text, if lit { 0.24 } else { 0.08 })
 }
 
 /// `[×]`: a button of one glyph in its own colour, which fills all of it
@@ -449,22 +400,30 @@ pub fn glyph_button(buf: &mut Buffer, area: Rect, glyph: &str, color: Color, lit
     Span::styled(format!("[{glyph}]"), style).render(area, buf);
 }
 
-/// An icon after a case's number, in the middle of its 3 cells and in its own
-/// colour, which fills them when it is `lit`. A Nerd Font icon is wider than
-/// its cell and reaches to the right, so the ground starts a quarter cell
-/// late to keep the icon in its middle.
-pub fn case_icon(buf: &mut Buffer, area: Rect, action: CaseAction, lit: bool) {
-    let (icon, color) = (action.icon(), action.color());
+/// The cells of an icon that can be clicked, and the blank ones beside it.
+pub const ICON_WIDTH: u16 = 3;
+pub const ICON_GAP: u16 = 1;
+
+/// An icon in the middle of its 3 cells on `ground`, in its own colour, which
+/// fills them when it is `lit`. A Nerd Font icon is wider than its cell and
+/// reaches to the right, so the fill starts a quarter cell late to keep the
+/// icon in its middle.
+pub fn icon(buf: &mut Buffer, area: Rect, icon: &str, color: Color, ground: Color, lit: bool) {
     let line = if lit {
-        let ground = Style::new().fg(theme::bg()).bg(color);
+        let fill = Style::new().bg(color);
         Line::from(vec![
-            Span::styled("▎", ground),
-            Span::styled(format!("{icon} "), ground.bold()),
+            Span::styled("▎", fill.fg(ground)),
+            Span::styled(format!("{icon} "), fill.fg(theme::bg()).bold()),
         ])
     } else {
-        Line::styled(format!(" {icon} "), Style::new().fg(color))
+        Line::styled(format!(" {icon} "), Style::new().fg(color).bg(ground))
     };
     line.render(area, buf);
+}
+
+/// An icon after a case's number, on the canvas.
+pub fn case_icon(buf: &mut Buffer, area: Rect, action: CaseAction, lit: bool) {
+    icon(buf, area, action.icon(), action.color(), theme::bg(), lit);
 }
 
 /// The ground of what is under the pointer: a soft neutral grey.
@@ -678,30 +637,6 @@ mod tests {
     fn a_case_icon_is_one_cell_wide() {
         for action in CaseAction::ALL {
             assert_eq!(action.icon().width(), 1, "{action:?}");
-        }
-    }
-
-    /// Without a line around it, a chip is only its ground.
-    #[test]
-    fn a_chip_stands_out_in_every_theme() {
-        let luminance = |color: Color| match color {
-            Color::Rgb(r, g, b) => [(r, 0.2126), (g, 0.7152), (b, 0.0722)]
-                .into_iter()
-                .map(|(part, weight)| (part as f64 / 255.0).powf(2.2) * weight)
-                .sum::<f64>(),
-            // A terminal with 256 colours: different ones are all there is.
-            _ => f64::NAN,
-        };
-        for name in theme::ThemeName::ALL {
-            theme::set(name);
-            for (under, over) in [
-                (theme::bg(), chip_ground(false)),
-                (chip_ground(false), chip_ground(true)),
-            ] {
-                assert_ne!(under, over, "{name:?}");
-                let (a, b) = (luminance(under) + 0.05, luminance(over) + 0.05);
-                assert!(a.is_nan() || a.max(b) / a.min(b) > 1.2, "{name:?}");
-            }
         }
     }
 
