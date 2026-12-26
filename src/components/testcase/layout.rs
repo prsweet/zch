@@ -26,10 +26,11 @@ pub(super) const BOX_EDGE: u16 = 1;
 /// Space between the expected and got boxes.
 pub(super) const BOX_GAP: u16 = 1;
 /// The rail, then a cell, then the case number and the boxes' left edge,
-/// each box naming itself in its top row:
+/// each box naming itself in its top row (R, E and D stand for the run, edit
+/// and delete icons):
 ///
 /// ```text
-/// ▎ 01 [►] [✎] [×]     wrong answer            4 ms -
+/// ▎ 01  R   E   D      wrong answer            4 ms -
 /// ▎
 /// ▎ ▐                                     inp
 /// ▎ ▐  5
@@ -39,7 +40,7 @@ pub(super) const BOX_GAP: u16 = 1;
 pub(super) const LABEL_START: u16 = 2;
 /// A case number is right-aligned in this; a third digit moves the icons.
 pub(super) const LABEL_COLUMN: u16 = 2;
-/// Each icon after the case number: the glyph in brackets.
+/// Each icon after the case number: the glyph between two blanks.
 pub(super) const ICON_WIDTH: u16 = 3;
 /// Blank cells before each icon.
 pub(super) const ICON_GAP: u16 = 1;

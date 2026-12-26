@@ -33,13 +33,13 @@ Turn **Compact** on or off in the config sheet (`c`); it previews live.
 
 ## Cases
 
-Each case has a header with its number, the icons `[►] [✎] [×]`, the verdict in the middle, and time and memory on the right. Below it sit three boxes: **input**, **expected** and **got**. The got box is framed in the verdict's colour, and for a wrong answer the characters that differ from the expected output are marked.
+Each case has a header with its number, the run, edit and delete icons, the verdict in the middle, and time and memory on the right. Below it sit three boxes: **input**, **expected** and **got**. The got box is framed in the verdict's colour, and for a wrong answer the characters that differ from the expected output are marked.
 
 Accepted cases fold to their header; click `+` / `-` on a header to fold or unfold it by hand.
 
 ### One case at a time
 
-The icons after a case's number act on that case alone: `[►]` runs it, `[✎]` edits it and `[×]` deletes it. They show in Normal mode, and fill with their colour under the pointer.
+The icons after a case's number act on that case alone: the play icon runs it, the pencil edits it and the trash can deletes it. They show in Normal mode, and fill with their colour under the pointer.
 
 - **Run** compiles if the source changed and runs just that case, with what is on screen. The other cases keep their verdict, output and time. `r` still runs all of them.
 - **Edit** starts in that case's input box; `e` starts at the first case.

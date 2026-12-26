@@ -9,7 +9,7 @@
 - A problem you already have in another folder starts from its original samples when you open its file.
 - `zch sync [folder]` finds your cases again after a folder was moved or renamed, and converts cases saved by older versions.
 - `zch send` for the file that is already open keeps unsaved edits and the verdicts on screen, and `zch send r` runs what is on screen.
-- Every test case has three small buttons after its number, `[►] [✎] [×]`: run, edit and delete. Each acts on that case alone, and `r`, `e` and `x` work as before.
+- Every test case has three small icons after its number: run, edit and delete. Each acts on that case alone, and `r`, `e` and `x` work as before.
 - A single case can run on its own; the others keep their verdict, output and time. The submit dialog counts it only while the source is the one of the last full run, and it no longer says that all cases passed when one has no verdict.
 - The line above the bottom of the screen is gone. The buttons `run all`, `submit` and `add` float in the middle under the cases, over the submissions. The names of finished submissions are quieter.
 - The console is one row with the mode, the message and `[help]`. The actions without a button are in the help, also during a run or an interactive session.

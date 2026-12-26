@@ -19,7 +19,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::theme;
+use super::{icons, theme};
 
 /// Horizontal page gutter.
 pub const GUTTER: u16 = 2;
@@ -449,6 +449,24 @@ pub fn glyph_button(buf: &mut Buffer, area: Rect, glyph: &str, color: Color, lit
     Span::styled(format!("[{glyph}]"), style).render(area, buf);
 }
 
+/// An icon after a case's number, in the middle of its 3 cells and in its own
+/// colour, which fills them when it is `lit`. A Nerd Font icon is wider than
+/// its cell and reaches to the right, so the ground starts a quarter cell
+/// late to keep the icon in its middle.
+pub fn case_icon(buf: &mut Buffer, area: Rect, action: CaseAction, lit: bool) {
+    let (icon, color) = (action.icon(), action.color());
+    let line = if lit {
+        let ground = Style::new().fg(theme::bg()).bg(color);
+        Line::from(vec![
+            Span::styled("▎", ground),
+            Span::styled(format!("{icon} "), ground.bold()),
+        ])
+    } else {
+        Line::styled(format!(" {icon} "), Style::new().fg(color))
+    };
+    line.render(area, buf);
+}
+
 /// The ground of what is under the pointer: a soft neutral grey.
 pub fn hover() -> Color {
     let p = theme::p();
@@ -543,12 +561,11 @@ pub enum CaseAction {
 impl CaseAction {
     pub const ALL: [CaseAction; 3] = [CaseAction::Run, CaseAction::Edit, CaseAction::Delete];
 
-    /// Plain text, one cell wide, that no terminal shows as an emoji.
     pub fn icon(self) -> &'static str {
         match self {
-            CaseAction::Run => "►",
-            CaseAction::Edit => "✎",
-            CaseAction::Delete => "×",
+            CaseAction::Run => icons::RUN,
+            CaseAction::Edit => icons::EDIT,
+            CaseAction::Delete => icons::DELETE,
         }
     }
 

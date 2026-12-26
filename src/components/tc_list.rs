@@ -289,8 +289,7 @@ impl TestCaseList {
                     continue;
                 }
                 if ui::hovered(area) {
-                    let buf = frame.buffer_mut();
-                    ui::glyph_button(buf, area, action.icon(), action.color(), true);
+                    ui::case_icon(frame.buffer_mut(), area, action, true);
                 }
                 ui::case_area(area, idx, action);
             }

@@ -4,6 +4,7 @@ use ratatui::{
     Terminal,
     backend::TestBackend,
     crossterm::event::{KeyEvent, KeyModifiers, MouseEvent, MouseEventKind},
+    style::Modifier,
 };
 use std::process::{Command, Output};
 
@@ -4309,12 +4310,20 @@ fn case_icons_act_on_their_own_case() {
             let at = icon_of(&helper, 1, action);
             helper.handle_event(mouse(MouseEventKind::Moved, Position::new(0, height - 1)));
             draw!();
-            let cell = terminal.backend().buffer()[(at.x, at.y)].clone();
-            assert_eq!(cell.symbol(), action.icon());
-            assert_eq!((cell.fg, cell.bg), (colour, theme::bg()));
+            let buffer = terminal.backend().buffer();
+            for (x, symbol) in (at.x - 1..).zip([" ", action.icon(), " "]) {
+                let cell = &buffer[(x, at.y)];
+                assert_eq!(cell.symbol(), symbol);
+                assert_eq!((cell.fg, cell.bg), (colour, theme::bg()));
+            }
             helper.handle_event(mouse(MouseEventKind::Moved, Position::new(at.x + 1, at.y)));
             draw!();
             let buffer = terminal.backend().buffer();
+            // The left cell keeps a quarter of the canvas.
+            for (x, symbol) in (at.x - 1..).zip(["▎", action.icon(), " "]) {
+                assert_eq!(buffer[(x, at.y)].symbol(), symbol);
+            }
+            assert!(buffer[(at.x, at.y)].modifier.contains(Modifier::BOLD));
             for x in at.x - 2..=at.x + 2 {
                 let on = x.abs_diff(at.x) <= 1;
                 let cell = &buffer[(x, at.y)];
@@ -4325,7 +4334,7 @@ fn case_icons_act_on_their_own_case() {
             }
         }
         assert_eq!(run.x, 8, "a blank cell after the number");
-        assert!(row_text(&terminal, run.y).contains(" 02 [►] [✎] [×]  "));
+        assert!(row_text(&terminal, run.y).contains(&format!(" 02  {} ", Run.icon())));
 
         // Sliding off is a way out, to the next icon too.
         let edit = icon_of(&helper, 1, Edit);

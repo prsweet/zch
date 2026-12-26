@@ -1,15 +1,15 @@
 //! Everything zch draws.
 //!
-//! Full layout (default); `[►] [✎] [×]` run, edit and delete their case:
+//! Full layout (default); R, E and D stand for the run, edit and delete icons:
 //! ```text
 //!   zch  v3.2.0                                      ● E_Prime_Destruction    ┐ header
 //!                                                                             │ (surface)
 //!   ~ › cp › round912                                                         ┘
 //! ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────  progress
 //!
-//! ▎ 01 [►] [✎] [×]            accepted                          4 ms · 3.1 MB +
+//! ▎ 01  R   E   D             accepted                          4 ms · 3.1 MB +
 //!
-//! ▎ 02 [►] [✎] [×]          wrong answer                        9 ms · 3.0 MB -
+//! ▎ 02  R   E   D           wrong answer                        9 ms · 3.0 MB -
 //! ▎     5
 //! ▎     10                          │ 0
 //!

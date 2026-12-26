@@ -29,13 +29,13 @@ impl TestCase {
     /// content starts on the row right below the header:
     ///
     /// ```text
-    /// ▎ 02 [►] [✎] [×]    wrong answer               9 ms · 3.0 MB -
+    /// ▎ 02  R   E   D     wrong answer               9 ms · 3.0 MB -
     ///    in  5
     ///        6
     ///    exp  10                       ░ 0 ░░░░░░░░░░   (got: a tinted panel)
     /// ```
     ///
-    /// The icons run, edit and delete the case.
+    /// R, E and D stand for the icons that run, edit and delete the case.
     /// The rail marks focus only (selected, editing, delete target); the
     /// verdict is a word in its colour, which colours in as it arrives.
     pub fn draw_tc(&mut self, buf: &mut Buffer, area: Rect, view: &CaseView) {
@@ -273,7 +273,7 @@ impl TestCase {
                 }
                 .intersection(region);
                 // The pointer lights it up once it is on screen.
-                ui::glyph_button(buf, area, action.icon(), action.color(), false);
+                ui::case_icon(buf, area, action, false);
                 self.icon_areas[index] = area;
             }
         }
@@ -576,8 +576,12 @@ mod tests {
                 for width in 30..120 {
                     let title = row(&mut tc, width, &look);
                     let words = verdict.label(width < 56);
-                    let icons = format!(" {number:02} [►] [✎] [×] ");
-                    assert!(title.contains(&icons), "{width}: {title}");
+                    let [run, edit, delete] = CaseAction::ALL.map(CaseAction::icon);
+                    let icons = format!(" {run}   {edit}   {delete} ");
+                    assert!(
+                        title.contains(&format!(" {number:02} {icons} ")),
+                        "{width}: {title}"
+                    );
                     assert!(title.contains(&format!("  {words} ")), "{width}: {title}");
                     assert!(
                         title
@@ -598,7 +602,7 @@ mod tests {
                             ..look
                         },
                     );
-                    let blank = title.replace("[►] [✎] [×]", &" ".repeat(11));
+                    let blank = title.replace(&icons, &" ".repeat(11));
                     assert_eq!(hidden, blank);
                     assert!(tc.icon_areas.iter().all(|area| area.is_empty()));
                 }

@@ -14,7 +14,7 @@ Click Competitive Companion on a Codeforces problem and the source file opens in
 ## Features
 
 - **Problem import** — Competitive Companion sends problems to `127.0.0.1:10043`; zch creates the file from your boilerplate, saves the samples and opens it in Zed.
-- **Fast runs** — binaries are cached by source and flags, so unchanged code replays instantly. Run every case, or one alone with the `[►]` after its number. Each case reports its verdict, time and peak memory, and runaway programs are killed at the time limit.
+- **Fast runs** — binaries are cached by source and flags, so unchanged code replays instantly. Run every case, or one alone with the run icon after its number. Each case reports its verdict, time and peak memory, and runaway programs are killed at the time limit.
 - **Clear verdicts** — every case shows input, expected and got side by side, with the exact characters of a wrong answer marked. Accepted cases fold away.
 - **Judge-style checking** — token (default), line, case-insensitive, floating-point or a custom testlib-style checker.
 - **Interactive problems** — a problem without samples runs live on a pseudo-terminal.
@@ -131,7 +131,7 @@ And these keys to `~/.config/zed/keymap.json`:
 
 After you move or rename a problems folder, run `zch sync` in it to link the files with your saved cases again.
 
-The buttons under the cases run all of them, submit, and add a case; `[►] [✎] [×]` after a case's number run, edit or delete just that one. `[help]` (`Ctrl-H`) lists the keys for the mode you are in, and its lines can be clicked. Editing, interactive sessions, mouse support and the limits on large output are covered in [docs/usage.md](docs/usage.md).
+The buttons under the cases run all of them, submit, and add a case; the run, edit and delete icons after a case's number act on just that one. `[help]` (`Ctrl-H`) lists the keys for the mode you are in, and its lines can be clicked. Editing, interactive sessions, mouse support and the limits on large output are covered in [docs/usage.md](docs/usage.md).
 
 ## Configuration
 
