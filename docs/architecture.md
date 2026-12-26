@@ -22,7 +22,9 @@ src/
     tc_list.rs         — the scrolling case list
     testcase/          — one case: header, input / expected / got boxes, diff
     config.rs          — language, flag tags, theme, editor
-    dir_terminal.rs    — the cd / ls / pwd console
+    dir_terminal.rs    — the cd / ls / pwd / mkdir / rm console
+    dir_args.rs        — its words, quotes and paths
+    dir_list.rs        — the list `ls` and Tab open
     status.rs          — the console line and the message vocabulary
     motion.rs          — eased, time-based transitions
     splash.rs          — the empty-state screen

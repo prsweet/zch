@@ -10,10 +10,9 @@ pub(in crate::helper) const HELP_KEY: &str = "Ctrl-H";
 const SEGMENT_END: &str = "\u{e0b0}";
 
 impl Helper {
-    /// The header on the raised surface, with the output of the last
-    /// directory command below it. Full puts the app bar above the folder
-    /// path, and `d` turns the folder row into the directory console; compact
-    /// shares one row between them, and `d` takes that row over.
+    /// The header on the raised surface. Full puts the app bar above the
+    /// folder path, and `d` turns the folder row into the directory console;
+    /// compact shares one row between them, and `d` takes that row over.
     pub(in crate::helper) fn draw_header(&mut self, frame: &mut Frame, area: Rect, now: Instant) {
         let layout = frame_layout(self.config_menu.compact);
         ui::fill(frame, area, theme::surface());
@@ -34,12 +33,10 @@ impl Helper {
             height: 1,
             ..area
         };
-        let path = Rect {
+        let path_row = Rect {
             y: top.y + layout.app_bar_rows,
-            height: area.height.saturating_sub(layout.header_rows(0)),
-            ..area
+            ..top
         };
-        let path_row = Rect { height: 1, ..path };
         let directory = self.input_mode == InputMode::Directory;
         if layout.app_bar_rows > 0 {
             self.draw_full_app_bar(frame, top, now);
@@ -57,8 +54,7 @@ impl Helper {
         } else {
             self.draw_app_bar(frame, path_row, now);
         }
-        self.dir_terminal.draw_output(frame, path, now);
-        self.text_regions.push(path);
+        self.text_regions.push(path_row);
     }
 
     /// Full layout's top row: `zch  v3.2.0` on the left, the loaded problem
@@ -544,7 +540,8 @@ impl Helper {
 
     /// How to leave a mode where letters are text.
     fn typing_exit(&self) -> Option<&'static str> {
-        if self.open_sheet().is_some() {
+        // The command line goes on under its list, a step further from Esc.
+        if self.open_sheet().is_some_and(|sheet| sheet != Sheet::List) {
             return None;
         }
         match self.input_mode {
@@ -623,6 +620,13 @@ impl Helper {
             InputMode::Directory if self.dir_terminal.removal().is_some() => {
                 vec![("Enter", "remove"), ("Esc", "keep")]
             }
+            InputMode::Directory if self.dir_terminal.listing.is_some() => vec![
+                ("Enter", "run"),
+                ("Tab", "complete"),
+                ("↑↓", "history"),
+                ("PgUp/PgDn", "page"),
+                ("Esc", "close list"),
+            ],
             InputMode::Directory => vec![
                 ("Enter", "run"),
                 ("Tab", "complete"),

@@ -183,6 +183,16 @@ impl Status {
         self.alert.take().is_some()
     }
 
+    /// Takes back a message that no longer holds, if it is still showing.
+    pub fn withdraw(&mut self, text: &str) {
+        let text = tidy(text);
+        for lane in [&mut self.alert, &mut self.result] {
+            if lane.as_ref().is_some_and(|notice| notice.text == text) {
+                *lane = None;
+            }
+        }
+    }
+
     /// Start of a new action: nothing from the last one is current any more.
     pub fn clear(&mut self) {
         self.live = None;

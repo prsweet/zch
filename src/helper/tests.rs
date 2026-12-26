@@ -1810,14 +1810,16 @@ fn directory_console_changes_dir() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The console's output never touches the line being typed, and the blank
-/// row between them is there only while there is output.
+/// `ls` opens its list over the cases: the header keeps its height, the
+/// command line its place and the keyboard. Every one-line answer is in the
+/// console at the bottom.
 #[test]
-fn a_blank_row_sits_between_the_console_input_and_its_output() {
-    let root = temp_root("ls_gap");
+fn the_list_opens_on_a_sheet_and_the_header_stays() {
+    let root = temp_root("ls_sheet");
     let fs_ops = FsOps::with_root(root.clone());
     let work = root.join("problems");
     std::fs::create_dir_all(work.join("round912")).unwrap();
+    std::fs::write(work.join("A.cpp"), "").unwrap();
 
     let mut helper = Helper::new(work, &fs_ops);
     let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
@@ -1826,24 +1828,323 @@ fn a_blank_row_sits_between_the_console_input_and_its_output() {
     let input_row = (0..30)
         .find(|y| row_text(&terminal, *y).contains("cd <path>"))
         .expect("the command line");
-    let rule_below = |terminal: &Terminal<TestBackend>| {
-        (input_row..30)
-            .find(|y| row_text(terminal, *y).starts_with('▁'))
-            .expect("the rule under the header")
-    };
-    let resting_rule = rule_below(&terminal);
+    let resting = helper.header_area;
 
-    type_text(&mut helper, "ls");
-    helper.handle_event(key(KeyCode::Enter));
+    enter(&mut helper, "ls");
     terminal.draw(|f| helper.draw(f)).unwrap();
     dump_screen(&terminal);
-    assert_eq!(row_text(&terminal, input_row + 1).trim(), "", "a gap");
-    assert!(row_text(&terminal, input_row + 2).contains("round912/"));
-    assert_eq!(rule_below(&terminal), resting_rule + 2);
+    let screen = screen_text(&terminal);
+    assert!(helper.open_sheet() == Some(view::Sheet::List));
+    assert_eq!(helper.header_area, resting);
+    assert!(row_text(&terminal, input_row + 1).starts_with('▁'));
+    let title = row_text(&terminal, 25);
+    assert!(title.contains("problems · 2 items"), "{screen}");
+    assert!(title.trim_end().ends_with("[close esc]"), "{screen}");
+    let entries = row_text(&terminal, 27);
+    let icon = crate::components::dir_terminal::file_icon;
+    let folder = format!("{} round912/", icon(true, "").0);
+    let file = format!("{} A.cpp", icon(false, "A.cpp").0);
+    assert!(
+        entries.starts_with(&format!("  {folder}   {file}")),
+        "{screen}"
+    );
+    let console = row_text(&terminal, 29);
+    assert!(
+        console.trim_end().ends_with("[Esc to close]  [help]"),
+        "{console}"
+    );
 
-    helper.dir_terminal.clear_output();
+    // Help lists the list's keys, and closes back to it.
+    helper.handle_event(Event::Key(KeyEvent::new(
+        KeyCode::Char('h'),
+        KeyModifiers::CONTROL,
+    )));
     terminal.draw(|f| helper.draw(f)).unwrap();
-    assert_eq!(rule_below(&terminal), resting_rule, "no output, no gap");
+    let help = screen_text(&terminal);
+    assert!(help.contains("PgUp/PgDn") && help.contains("close list"));
+    helper.handle_event(key(KeyCode::Esc));
+
+    // Moving in the line keeps the list, typing closes it.
+    type_text(&mut helper, "p");
+    assert!(helper.open_sheet().is_none(), "typing closes the list");
+    helper.handle_event(key(KeyCode::Backspace));
+    enter(&mut helper, "ls");
+    helper.handle_event(key(KeyCode::Up));
+    helper.handle_event(key(KeyCode::Left));
+    assert!(helper.open_sheet().is_some());
+    helper.handle_event(key(KeyCode::Backspace));
+    assert!(helper.open_sheet().is_none(), "so does deleting");
+    helper.handle_event(key(KeyCode::Delete));
+
+    // Esc closes the list, then the console; its button is the same.
+    for button in [false, true] {
+        enter(&mut helper, "ls");
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        if button {
+            click(&mut helper, &terminal, "[close esc]");
+        } else {
+            helper.handle_event(key(KeyCode::Esc));
+        }
+        assert!(helper.open_sheet().is_none());
+        assert!(matches!(helper.input_mode, InputMode::Directory));
+    }
+
+    // A failed command stays, its reason in the console; the next one that
+    // works takes both away.
+    enter(&mut helper, "cd nowhere");
+    terminal.draw(|f| helper.draw(f)).unwrap();
+    assert!(row_text(&terminal, input_row).contains("cd nowhere"));
+    assert!(row_text(&terminal, 29).contains("no such directory — nowhere"));
+    assert_eq!(helper.header_area, resting);
+    for _ in 0.."nowhere".len() {
+        helper.handle_event(key(KeyCode::Backspace));
+    }
+    enter(&mut helper, "round912");
+    assert!(helper.dir_terminal.cur_dir.ends_with("round912"));
+    assert_eq!(helper.status.text(), None);
+
+    enter(&mut helper, "ls");
+    assert!(helper.open_sheet().is_none(), "nothing to list");
+    assert_eq!(helper.status.text(), Some("empty directory"));
+
+    // The confirmation takes the list's place.
+    enter(&mut helper, "cd ..");
+    enter(&mut helper, "ls");
+    enter(&mut helper, "rm -r round912");
+    assert!(helper.open_sheet() == Some(view::Sheet::Remove));
+    helper.handle_event(key(KeyCode::Esc));
+    assert!(helper.open_sheet().is_none());
+
+    helper.handle_event(key(KeyCode::Esc));
+    assert!(matches!(helper.input_mode, InputMode::Normal));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Types `command` and presses Enter.
+fn enter(helper: &mut Helper, command: &str) {
+    type_text(helper, command);
+    helper.handle_event(key(KeyCode::Enter));
+}
+
+fn command_line(helper: &Helper) -> String {
+    helper.dir_terminal.input_area.lines().join("\n")
+}
+
+#[test]
+fn clicking_a_listed_folder_fills_the_command_line() {
+    let root = temp_root("list_click");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    for folder in ["cp/round912", "cp/round913", "My Folder"] {
+        std::fs::create_dir_all(work.join(folder)).unwrap();
+    }
+    std::fs::write(work.join("A.cpp"), "").unwrap();
+    let work = work.canonicalize().unwrap();
+
+    for compact in [false, true] {
+        let mut helper = judged_helper(work.clone(), &fs_ops);
+        helper.config_menu.compact = compact;
+        helper.handle_event(key(KeyCode::Char('d')));
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let mut click_on = |helper: &mut Helper, text: &str| {
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            let sent = click(helper, &terminal, text);
+            assert!(sent.is_none(), "a click only types");
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            dump_screen(&terminal);
+            assert!(
+                helper.open_sheet() == Some(view::Sheet::List),
+                "it stays open"
+            );
+        };
+
+        enter(&mut helper, "ls");
+        click_on(&mut helper, "cp/");
+        assert_eq!(command_line(&helper), "cd cp/");
+        assert_eq!(helper.dir_terminal.input_area.cursor(), (0, 6));
+        assert_eq!(helper.dir_terminal.cur_dir, work, "nothing ran");
+        click_on(&mut helper, "My Folder/");
+        assert_eq!(command_line(&helper), r"cd My\ Folder/", "it replaced cp/");
+        click_on(&mut helper, "A.cpp");
+        assert_eq!(
+            command_line(&helper),
+            r"cd My\ Folder/",
+            "files are not for cd"
+        );
+        assert_eq!(helper.dir_terminal.cur_dir, work);
+        helper.handle_event(key(KeyCode::Enter));
+        assert_eq!(helper.dir_terminal.cur_dir, work.join("My Folder"));
+        assert!(helper.open_sheet().is_none());
+
+        // From another folder the path works from here.
+        enter(&mut helper, "cd ..");
+        enter(&mut helper, "ls cp");
+        click_on(&mut helper, "round913/");
+        assert_eq!(command_line(&helper), "cd cp/round913/");
+        helper.handle_event(key(KeyCode::Enter));
+        assert_eq!(helper.dir_terminal.cur_dir, work.join("cp/round913"));
+
+        // After Tab, the click finishes what was being typed.
+        enter(&mut helper, "cd ..");
+        type_text(&mut helper, "rm -r a ro");
+        helper.handle_event(key(KeyCode::Tab));
+        assert_eq!(command_line(&helper), "rm -r a round91");
+        click_on(&mut helper, "round912/");
+        assert_eq!(command_line(&helper), "rm -r a round912/");
+        click_on(&mut helper, "round913/");
+        assert_eq!(command_line(&helper), "rm -r a round913/");
+        assert!(work.join("cp/round913").exists());
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Letting go somewhere else is a way out, only what can be clicked lights
+/// up, and nothing under a sheet can be clicked, the list included.
+#[test]
+fn the_list_answers_the_pointer_only_where_it_is_on_top() {
+    let root = temp_root("list_pointer");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(work.join("round912")).unwrap();
+    std::fs::create_dir_all(work.join("round913")).unwrap();
+    std::fs::write(work.join("A.cpp"), "").unwrap();
+    let mut helper = judged_helper(work, &fs_ops);
+    helper.handle_event(key(KeyCode::Char('d')));
+    enter(&mut helper, "ls");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|f| helper.draw(f)).unwrap();
+
+    let left = MouseButton::Left;
+    let first = find(&terminal, "round912/");
+    let second = find(&terminal, "round913/");
+    let file = find(&terminal, "A.cpp");
+    helper.handle_event(mouse(MouseEventKind::Down(left), first));
+    helper.handle_event(mouse(MouseEventKind::Drag(left), second));
+    helper.handle_event(mouse(MouseEventKind::Up(left), second));
+    assert_eq!(command_line(&helper), "");
+
+    let mut ground = |helper: &mut Helper, at: Position| {
+        helper.handle_event(mouse(MouseEventKind::Moved, at));
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        terminal.backend().buffer()[(at.x, at.y)].bg
+    };
+    let hover = crate::components::ui::hover();
+    assert_eq!(ground(&mut helper, first), hover);
+    assert_ne!(ground(&mut helper, file), hover);
+    type_text(&mut helper, "rm ");
+    helper.handle_event(key(KeyCode::Tab));
+    assert_eq!(ground(&mut helper, file), hover, "rm takes files");
+
+    let covered = |helper: &mut Helper| {
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        let before = command_line(helper);
+        for at in [first, second, file] {
+            helper.handle_event(mouse(MouseEventKind::Down(left), at));
+            helper.handle_event(mouse(MouseEventKind::Up(left), at));
+        }
+        assert_eq!(command_line(helper), before);
+    };
+    helper.open_text_dialog("Message", "long");
+    covered(&mut helper);
+    helper.pane_dialog = None;
+    helper.show_help = true;
+    covered(&mut helper);
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Wheel, pages and the `Tab` pick in a list longer than its sheet.
+#[test]
+fn a_long_list_scrolls_and_keeps_the_tab_pick_in_view() {
+    let root = temp_root("list_long");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    let other = root.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    for index in 0..90 {
+        std::fs::create_dir_all(work.join(format!("round{index:03}"))).unwrap();
+    }
+
+    for compact in [false, true] {
+        let smallest = (
+            crate::components::splash::MIN_WIDTH,
+            view::frame_layout(compact).min_height(),
+        );
+        for (width, height) in [smallest, (60, 30), (80, 24), (110, 35)] {
+            let mut helper = judged_helper(other.clone(), &fs_ops);
+            helper.dir_terminal.cur_dir = work.clone();
+            helper.config_menu.compact = compact;
+            helper.handle_event(key(KeyCode::Char('d')));
+            enter(&mut helper, "ls");
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            let mut draw = |helper: &mut Helper| {
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                screen_text(&terminal)
+            };
+            let on_list = Position::new(5, height - 4);
+            let wheel = |helper: &mut Helper, down: bool| {
+                let kind = if down {
+                    MouseEventKind::ScrollDown
+                } else {
+                    MouseEventKind::ScrollUp
+                };
+                helper.handle_event(mouse(kind, on_list));
+            };
+
+            let top = draw(&mut helper);
+            let columns = top
+                .lines()
+                .find(|row| row.contains("round000/"))
+                .map(|row| row.matches("round").count())
+                .expect("the first row");
+            let page = columns * 8;
+            assert!(top.contains(&format!("1-{page} of 90 items")), "{top}");
+            let cases = helper.tc_list.testcases[0].area.rect;
+            wheel(&mut helper, true);
+            let screen = draw(&mut helper);
+            let same = helper.tc_list.testcases[0].area.rect;
+            assert_eq!(same, cases, "what is under the list stays put");
+            assert!(!screen.contains("round000/"), "{screen}");
+            let next = format!("{}-{} of 90", columns + 1, page + columns);
+            assert!(screen.contains(&next), "{screen}");
+            wheel(&mut helper, false);
+            assert_eq!(draw(&mut helper), top);
+            helper.handle_event(key(KeyCode::PageDown));
+            let screen = draw(&mut helper);
+            let first = format!("round{page:03}/");
+            assert!(screen.contains(&first), "{screen}");
+
+            // A click after scrolling is on what is there now.
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            click(&mut helper, &terminal, &first);
+            assert_eq!(command_line(&helper), format!("cd {first}"));
+
+            // Tab walks through all of them, each in view and set apart by
+            // its ground and by being bold.
+            helper.handle_event(key(KeyCode::Esc));
+            for _ in 0..first.len() {
+                helper.handle_event(key(KeyCode::Backspace));
+            }
+            type_text(&mut helper, "r");
+            helper.handle_event(key(KeyCode::Tab));
+            assert_eq!(command_line(&helper), "cd round0");
+            for index in (0..90).chain([0]) {
+                helper.handle_event(key(KeyCode::Tab));
+                let name = format!("round{index:03}/");
+                assert_eq!(command_line(&helper), format!("cd {name}"));
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                let sheet_top = find(&terminal, " of 90 items").y;
+                let at = find_from(&terminal, &name, sheet_top);
+                let cell = &terminal.backend().buffer()[(at.x, at.y)];
+                assert!(cell.modifier.contains(ratatui::style::Modifier::BOLD));
+                assert_ne!(cell.bg, theme::surface(), "{name}");
+            }
+            dump_screen(&terminal);
+        }
+    }
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1893,7 +2194,7 @@ fn every_area_is_in_place_at_each_size() {
             view::frame_layout(compact).min_height(),
         );
         for (width, height) in [minimum, (60, 30), (110, 35)] {
-            helper.dir_terminal.clear_output();
+            helper.dir_terminal.close_list();
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
             terminal.draw(|f| helper.draw(f)).unwrap();
             dump_screen(&terminal);
@@ -1914,14 +2215,18 @@ fn every_area_is_in_place_at_each_size() {
                 }
             }
 
-            type_text(&mut helper, "ls");
-            helper.handle_event(key(KeyCode::Enter));
+            let header = helper.header_area;
+            enter(&mut helper, "ls");
             terminal.draw(|f| helper.draw(f)).unwrap();
             dump_screen(&terminal);
-            let listing = (0..height)
-                .find(|y| row_text(&terminal, *y).contains("round912/"))
-                .expect("the listing");
-            assert_eq!(row_text(&terminal, listing - 1).trim(), "", "ls gap");
+            // Up from the console: its title, a blank row, then the entries.
+            let screen = screen_text(&terminal);
+            let title = find(&terminal, "problems · 3 items").y;
+            assert_eq!(row_text(&terminal, title + 1).trim(), "", "{screen}");
+            assert!(row_text(&terminal, title + 2).contains("round912/"));
+            assert!(find(&terminal, " A.cpp").y < height - 2, "{screen}");
+            assert_eq!(row_text(&terminal, height - 2).trim(), "", "{screen}");
+            assert_eq!(helper.header_area, header, "the header keeps its height");
         }
     }
 
@@ -1966,8 +2271,10 @@ fn the_header_is_one_line_that_becomes_the_console() {
     assert!(!row.contains("E_Prime"), "{row}");
     helper.handle_event(key(KeyCode::Enter));
     let terminal = draw(&mut helper, 60);
-    assert_eq!(row_text(&terminal, 2).trim(), "");
-    assert!(row_text(&terminal, 3).contains("extra/"));
+    assert!(row_text(&terminal, 1).contains("❯ "));
+    assert!(row_text(&terminal, 2).starts_with('▁'));
+    assert!(row_text(&terminal, 21).contains("extra/"));
+    helper.handle_event(key(KeyCode::Esc));
 
     // A long problem name loses its end; the current folder stays whole.
     helper.handle_event(key(KeyCode::Esc));
@@ -2864,20 +3171,28 @@ fn mouse(kind: MouseEventKind, position: Position) -> Event {
     })
 }
 
+/// A cell of the first `text` on screen, from row `top` down.
+fn find_from(terminal: &Terminal<TestBackend>, text: &str, top: u16) -> Position {
+    (top..terminal.backend().buffer().area.height)
+        .find_map(|y| {
+            let row = row_text(terminal, y);
+            let x = row[..row.find(text)?].chars().count() as u16;
+            Some(Position::new(x + 1, y))
+        })
+        .unwrap_or_else(|| panic!("no {text}:\n{}", screen_text(terminal)))
+}
+
+fn find(terminal: &Terminal<TestBackend>, text: &str) -> Position {
+    find_from(terminal, text, 0)
+}
+
 /// Presses and releases the left button on the first `text` on screen.
 fn click(
     helper: &mut Helper,
     terminal: &Terminal<TestBackend>,
     text: &str,
 ) -> Option<PassingCommand> {
-    let screen = screen_text(terminal);
-    let position = (0..terminal.backend().buffer().area.height)
-        .find_map(|y| {
-            let row = row_text(terminal, y);
-            let x = row[..row.find(text)?].chars().count() as u16;
-            Some(Position::new(x + 1, y))
-        })
-        .unwrap_or_else(|| panic!("no {text}:\n{screen}"));
+    let position = find(terminal, text);
     let left = MouseButton::Left;
     helper.handle_event(mouse(MouseEventKind::Down(left), position));
     helper.handle_event(mouse(MouseEventKind::Up(left), position))
@@ -3180,7 +3495,7 @@ fn both_layouts_stack_header_body_footer_and_rules() {
     for compact in [false, true] {
         let layout = view::frame_layout(compact);
         let min_h = layout.min_height();
-        let header_h = layout.header_rows(1);
+        let header_h = layout.header_rows();
         let rule_y = header_h;
         let body_top = rule_y + 2;
         let mut helper = judged_helper(work.clone(), &fs_ops);
@@ -3284,7 +3599,7 @@ fn both_layouts_stack_header_body_footer_and_rules() {
         // The cases run right up to the rule's row, in the layout in force
         // (the config sheet closed above may have put the saved one back).
         let shown = view::frame_layout(helper.config_menu.compact);
-        let top = shown.header_rows(1) as usize + 2;
+        let top = shown.header_rows() as usize + 2;
         assert_eq!(top + helper.tc_list.available_height, 22);
     }
 
@@ -3329,7 +3644,7 @@ fn both_layouts_support_directory_console_and_output() {
         helper.handle_event(key(KeyCode::Char('d')));
 
         for (width, height) in [(min_w, min_h), (80, 24)] {
-            helper.dir_terminal.clear_output();
+            helper.dir_terminal.close_list();
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
             terminal.draw(|f| helper.draw(f)).unwrap();
             let prompt_y = if compact { 1 } else { 3 };
@@ -3367,16 +3682,13 @@ fn both_layouts_support_directory_console_and_output() {
                 let name = if compact { "compact" } else { "full" };
                 println!("── {name} dir+ls {width}x{height} ──\n{screen}");
             }
-            assert_eq!(row_text(&terminal, prompt_y + 1).trim(), "", "{screen}");
-            assert!(
-                row_text(&terminal, prompt_y + 2).contains("extra/"),
-                "{screen}"
-            );
-            let rule_y = layout.header_rows(3);
+            assert!(row_text(&terminal, prompt_y).contains("❯ "), "{screen}");
+            assert!(find(&terminal, "extra/").y > prompt_y + 1, "{screen}");
+            let rule_y = layout.header_rows();
             assert!(row_text(&terminal, rule_y).starts_with('▁'), "{screen}");
             assert_eq!(helper.header_area.height, rule_y);
 
-            // Dialogs stay below the expanded header rule and above the console.
+            // Dialogs stay below the header rule and above the console.
             helper.show_help = true;
             terminal.draw(|f| helper.draw(f)).unwrap();
             let help_screen = screen_text(&terminal);
@@ -3387,15 +3699,10 @@ fn both_layouts_support_directory_console_and_output() {
             assert!(help_screen.contains("[close esc]"), "{help_screen}");
             helper.show_help = false;
 
-            // `rm -r` confirmation sheet also fits at the minimum with ls output forced on.
+            // `rm -r` confirmation sheet also fits at the minimum, in place of the list.
             type_text(&mut helper, "rm -r extra");
             helper.handle_event(key(KeyCode::Enter));
             assert!(helper.dir_terminal.removal().is_some());
-            helper.dir_terminal.output = Some(crate::components::dir_terminal::DirOutput {
-                tone: Tone::Info,
-                text: "extra/".into(),
-                entries: Vec::new(),
-            });
             terminal.draw(|f| helper.draw(f)).unwrap();
             let rm_screen = screen_text(&terminal);
             let rm_top = (0..height)
@@ -3418,7 +3725,7 @@ fn both_layouts_support_directory_console_and_output() {
         helper.handle_event(key(KeyCode::Esc));
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|f| helper.draw(f)).unwrap();
-        assert_eq!(helper.header_area.height, layout.header_rows(1));
+        assert_eq!(helper.header_area.height, layout.header_rows());
     }
 
     let _ = std::fs::remove_dir_all(&root);
@@ -3440,7 +3747,7 @@ fn both_layouts_support_header_hover_card_and_copy() {
         helper.active_problem.as_mut().unwrap().name = name.into();
         helper.dir_terminal.cur_dir = PathBuf::from(path);
         let layout = view::frame_layout(compact);
-        let header_rule_y = layout.header_rows(1);
+        let header_rule_y = layout.header_rows();
         let card_y = header_rule_y + 1;
 
         let mut terminal = Terminal::new(TestBackend::new(64, 24)).unwrap();
@@ -3627,7 +3934,7 @@ fn both_layouts_toggle_live_and_handle_too_small() {
                 "compact={compact} h={height} missing {field:?}:\n{screen}"
             );
         }
-        let body_rows = (height - 1) - (view::frame_layout(compact).header_rows(1) + 1) - 4;
+        let body_rows = (height - 1) - (view::frame_layout(compact).header_rows() + 1) - 4;
         assert!(body_rows >= 12, "compact={compact} h={height}: {body_rows}");
     }
 
@@ -3762,7 +4069,7 @@ fn one_blank_row_between_the_cases_and_the_footer_rule() {
         let mut helper = Helper::new(work.clone(), &fs_ops);
         helper.config_menu.compact = compact;
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        let rule_y = layout.header_rows(1);
+        let rule_y = layout.header_rows();
         let body_top = rule_y + 2;
 
         // Draws, then checks the footer gap: the row right above the footer

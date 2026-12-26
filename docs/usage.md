@@ -15,7 +15,7 @@ The bottom line of the screen has a button for each action, and `Ctrl-H` or a cl
 | `o` | go back to the original samples; asks first |
 | `s` | submit to Codeforces |
 | `n` | what's new: the changelog, also shown once after an upgrade |
-| `d` | directory console: `cd <path>`, `ls`, `pwd`, `mkdir <path>`, `rm [-r] [-f] <path>` |
+| `d` | directory console: `cd <path>`, `ls [-a] [folder]`, `pwd`, `mkdir <path>`, `rm [-r] [-f] <path>` |
 | `c` | config: language, compile flags, theme, compact, editor |
 | `m` | messages: everything the console said this session |
 | `Esc` | cancel a running test |
@@ -96,11 +96,15 @@ Only one run is active at a time. Editing, deleting or receiving a new problem c
 
 ## Directory console
 
-`d` opens a one-line console for `cd <path>`, `ls`, `pwd` `mkdir <path>` (which creates missing parents too, and stays in the current folder) and `rm [-r] [-f] <path>…`.
+`d` opens a one-line console for `cd <path>`, `ls [-a] [folder]`, `pwd`, `mkdir <path>` (which creates missing parents too, and stays in the current folder) and `rm [-r] [-f] <path>…`.
 
-`rm` deletes for good; nothing goes to the Trash. Files go at once. A folder needs `-r`, and then a sheet shows what will go and how many items are inside: `Enter` removes, `Esc` keeps. `rm` refuses your home folder and any folder that holds the current one (`.`, `..`, `/`), and if any path is wrong it removes nothing; `-f` skips missing paths instead. Paths with spaces aren't supported by `rm`.
+`rm` deletes for good; nothing goes to the Trash. Files go at once. A folder needs `-r`, and then a sheet shows what will go and how many items are inside: `Enter` removes, `Esc` keeps. `rm` refuses your home folder and any folder that holds the current one (`.`, `..`, `/`), and if any path is wrong it removes nothing; `-f` skips missing paths instead.
 
-As you type, the command word takes the theme's colour when the console knows it and its red when it doesn't, like the fish shell. `Tab` completes and cycles through matches, and `↑` / `↓` recall earlier commands. Output such as an `ls` listing shows below the command line, one blank row down. New problems are saved in the current directory.
+As you type, the command word takes the theme's colour when the console knows it and its red when it doesn't, like the fish shell. `Tab` completes and cycles through matches, and `↑` / `↓` recall earlier commands. Messages show in the bottom console, and a command that failed stays in the line so you can correct it. New problems are saved in the current directory.
+
+`ls`, and `Tab` with several matches, open a list over the cases while you go on typing. Click a folder to put its path in the command line, then add to it, press `Tab` or press `Enter`; files can be clicked after `rm`. The wheel and `PgUp` / `PgDn` scroll a long list. `Esc` closes the list, and a second `Esc` the console.
+
+Names with spaces work in quotes or with `\ `, as in a shell: `rm "My Folder"`, `cd My\ Folder`. `cd`, `ls` and `mkdir` also take them as they are (`cd My Folder`); to `rm`, words without quotes are separate paths. `~` is your home folder.
 
 Problems in one folder whose names clean up to the same filename (`A. Sum` exists in every contest) are told apart by contest: the second one becomes `A__Sum__<contest>.cpp`. Importing the same problem again opens the file you have, whichever link you used. In different folders both keep the plain name.
 

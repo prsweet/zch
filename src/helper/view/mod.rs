@@ -39,7 +39,7 @@
 //! |-----------|-------------------------------------------------------|
 //! | `chrome`  | header, progress rule, submissions, console           |
 //! | `session` | the interactive transcript                            |
-//! | `sheets`  | help, messages, submit, delete, quit, the pane viewer |
+//! | `sheets`  | help, messages, the directory list, the pane viewer…  |
 //! | `motion`  | transition state shared by all of them                |
 
 use std::time::{Duration, Instant};
@@ -59,8 +59,7 @@ mod motion;
 mod session;
 mod sheets;
 
-pub(super) use motion::Motion;
-use motion::Sheet;
+pub(super) use motion::{Motion, Sheet};
 
 use crate::components::{
     dir_terminal::PATH_GLOW, motion as anim, scrollbar, splash, status::format_elapsed,
@@ -103,14 +102,14 @@ pub(super) const fn frame_layout(compact: bool) -> FrameLayout {
 }
 
 impl FrameLayout {
-    /// Rows the header takes around `path_rows` of folder and command output.
-    pub(super) const fn header_rows(self, path_rows: u16) -> u16 {
-        HEADER_PAD + self.app_bar_rows + path_rows
+    /// Rows of the header; the folder, or the command line, is the last one.
+    pub(super) const fn header_rows(self) -> u16 {
+        HEADER_PAD + self.app_bar_rows + 1
     }
 
     /// The header, rule and gap above the body; rule and console below it.
     const fn chrome_rows(self) -> u16 {
-        self.header_rows(1) + BODY_GAP + 3
+        self.header_rows() + BODY_GAP + 3
     }
 
     /// The smallest terminal height this layout draws without clipping.
@@ -132,18 +131,18 @@ struct Regions {
     console: Rect,
 }
 
-/// The frame's geometry for `layout`: its header around `path_rows` of folder
-/// and command output, the progress rule, the body, then `submission_rows`
-/// under a labelled rule, `layout.footer_pad` when there are any, and the
-/// console on the last row. Submissions give way before the body does.
-fn regions(area: Rect, layout: FrameLayout, path_rows: u16, submission_rows: u16) -> Regions {
+/// The frame's geometry for `layout`: its header, the progress rule, the
+/// body, then `submission_rows` under a labelled rule, `layout.footer_pad`
+/// when there are any, and the console on the last row. Submissions give way
+/// before the body does.
+fn regions(area: Rect, layout: FrameLayout, submission_rows: u16) -> Regions {
     let row = |y: u16, height: u16| Rect {
         x: area.x,
         y,
         width: area.width,
         height,
     };
-    let header = row(area.y, layout.header_rows(path_rows));
+    let header = row(area.y, layout.header_rows());
     let rule = row(header.bottom(), 1);
     let body_top = rule.bottom() + BODY_GAP;
     let console = row(area.bottom() - 1, 1);
@@ -262,6 +261,7 @@ impl Helper {
                 InputMode::Directory if self.dir_terminal.removal().is_some() => {
                     Some(Sheet::Remove)
                 }
+                InputMode::Directory if self.dir_terminal.listing.is_some() => Some(Sheet::List),
                 InputMode::ConfirmQuit => Some(Sheet::Quit),
                 _ => None,
             }
@@ -309,12 +309,7 @@ impl Helper {
         self.motion.progress_at = now;
 
         let submission_rows = self.submissions.len().min(SUBMISSION_VIEWPORT) as u16;
-        let layout = regions(
-            area,
-            frame_layout,
-            self.dir_terminal.input_height(),
-            submission_rows,
-        );
+        let layout = regions(area, frame_layout, submission_rows);
 
         self.draw_header(frame, layout.header, now);
         self.draw_rule(frame, layout.rule, now);
@@ -354,6 +349,7 @@ impl Helper {
             Some(Sheet::Delete) => self.draw_delete_sheet(frame, stage, opened),
             Some(Sheet::Revert) => self.draw_revert_sheet(frame, stage, opened),
             Some(Sheet::Remove) => self.draw_remove_sheet(frame, stage, opened),
+            Some(Sheet::List) => self.draw_list_sheet(frame, stage, opened),
             Some(Sheet::Quit) => self.draw_quit_sheet(frame, stage, opened),
             None => Rect::default(),
         };
@@ -442,7 +438,7 @@ mod tests {
         let area = Rect::new(0, 0, 100, 30);
 
         // Full layout: app bar and folder on their own rows, a gap under submissions.
-        let r = regions(area, FULL, 1, 0);
+        let r = regions(area, FULL, 0);
         assert_eq!(r.header, Rect::new(0, 0, 100, 4));
         assert_eq!(r.rule.y, 4);
         assert_eq!(r.body.y, 6, "one quiet row under the rule");
@@ -457,7 +453,7 @@ mod tests {
             "the body runs right up to the footer rule's row"
         );
 
-        let r = regions(area, FULL, 1, 2);
+        let r = regions(area, FULL, 2);
         assert_eq!(
             r.submissions,
             Rect::new(0, 25, 100, 3),
@@ -467,7 +463,7 @@ mod tests {
         assert_eq!(r.submissions.bottom() + 1, r.console.y);
 
         // Compact layout: one-line header, submissions touching the console.
-        let r = regions(area, COMPACT, 1, 0);
+        let r = regions(area, COMPACT, 0);
         assert_eq!(r.header, Rect::new(0, 0, 100, 2));
         assert_eq!(r.rule.y, 2);
         assert_eq!(r.body.y, 4, "one quiet row under the rule");
@@ -482,7 +478,7 @@ mod tests {
             "the body runs right up to the footer rule's row"
         );
 
-        let r = regions(area, COMPACT, 1, 2);
+        let r = regions(area, COMPACT, 2);
         assert_eq!(
             r.submissions,
             Rect::new(0, 26, 100, 3),
@@ -494,7 +490,7 @@ mod tests {
 
     #[test]
     fn the_header_rows_follow_the_layout() {
-        let full = regions(Rect::new(0, 0, 60, 30), FULL, 1, 2);
+        let full = regions(Rect::new(0, 0, 60, 30), FULL, 2);
         assert_eq!(full.header.height, 4, "top pad, app bar, gap, folder");
         assert_eq!(full.rule.y, 4, "the rule is in the padding below it");
         assert_eq!(full.body.y, 6, "a blank row above the cases");
@@ -506,7 +502,7 @@ mod tests {
         assert_eq!(full.footer_rule.bottom(), full.submissions.y);
         assert_eq!(full.submissions.bottom() + 1, full.console.y);
 
-        let compact = regions(Rect::new(0, 0, 60, 30), COMPACT, 1, 2);
+        let compact = regions(Rect::new(0, 0, 60, 30), COMPACT, 2);
         assert_eq!(compact.header.height, 2, "one row and the padding above it");
         assert_eq!(compact.rule.y, 2, "the rule is in the padding below it");
         assert_eq!(compact.body.y, 4, "a blank row above the cases");
@@ -519,7 +515,7 @@ mod tests {
         assert_eq!(compact.submissions.bottom(), compact.console.y);
 
         for layout in [FULL, COMPACT] {
-            let tight = regions(Rect::new(0, 0, 60, 14 + layout.app_bar_rows), layout, 3, 4);
+            let tight = regions(Rect::new(0, 0, 60, 12 + layout.app_bar_rows), layout, 4);
             assert!(tight.body.height >= 4, "{layout:?}: {tight:?}");
         }
     }
@@ -527,11 +523,11 @@ mod tests {
     #[test]
     fn submissions_give_way_before_the_body() {
         for layout in [FULL, COMPACT] {
-            let r = regions(Rect::new(0, 0, 100, 30), layout, 1, 4);
+            let r = regions(Rect::new(0, 0, 100, 30), layout, 4);
             assert_eq!(r.submissions.height, 5, "a title and four rows");
 
-            let height = 15 + layout.app_bar_rows + layout.footer_pad;
-            let tight = regions(Rect::new(0, 0, 100, height), layout, 2, 4);
+            let height = 14 + layout.app_bar_rows + layout.footer_pad;
+            let tight = regions(Rect::new(0, 0, 100, height), layout, 4);
             assert!(tight.body.height >= 4, "{layout:?}: {tight:?}");
             assert!(tight.submissions.height < 5, "{layout:?}: {tight:?}");
             assert!(
@@ -546,12 +542,7 @@ mod tests {
         assert_eq!(FULL.min_height(), 21);
         assert_eq!(COMPACT.min_height(), 19);
         for layout in [FULL, COMPACT] {
-            let r = regions(
-                Rect::new(0, 0, MIN_WIDTH, layout.min_height()),
-                layout,
-                1,
-                0,
-            );
+            let r = regions(Rect::new(0, 0, MIN_WIDTH, layout.min_height()), layout, 0);
             assert!(r.body.height >= splash::MIN_HEIGHT, "{layout:?}: {r:?}");
             assert!(r.body.width + ui::GUTTER * 2 >= splash::MIN_WIDTH);
         }
