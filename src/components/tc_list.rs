@@ -3,7 +3,7 @@ use ratatui::{
     buffer::Buffer,
     crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
     layout::{Margin, Position, Rect},
-    style::{Modifier, Style},
+    style::Modifier,
     widgets::{ScrollbarOrientation, ScrollbarState},
 };
 
@@ -289,8 +289,8 @@ impl TestCaseList {
                     continue;
                 }
                 if ui::hovered(area) {
-                    let lit = Style::new().fg(action.color()).bg(ui::hover());
-                    frame.buffer_mut().set_style(area, lit);
+                    let buf = frame.buffer_mut();
+                    ui::glyph_button(buf, area, action.icon(), action.color(), true);
                 }
                 ui::case_area(area, idx, action);
             }

@@ -506,12 +506,8 @@ impl ConfigMenu {
                     };
                     ui::row(frame, row, line, Line::default());
                     if !confirming {
-                        let style = if ui::hovered(cross) {
-                            Style::new().fg(theme::bg()).bg(theme::error()).bold()
-                        } else {
-                            Style::new().fg(theme::error())
-                        };
-                        frame.render_widget(Span::styled("[×]", style), cross);
+                        let lit = ui::hovered(cross);
+                        ui::glyph_button(frame.buffer_mut(), cross, "×", theme::error(), lit);
                         self.clicks.push((cross, Click::Remove(index)));
                     }
                 }

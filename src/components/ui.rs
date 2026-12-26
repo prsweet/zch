@@ -19,7 +19,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::{icons, theme};
+use super::theme;
 
 /// Horizontal page gutter.
 pub const GUTTER: u16 = 2;
@@ -306,7 +306,7 @@ pub fn button(
         height: 1,
         ..row
     };
-    button_at(frame, area, code.into(), label, tone, theme::surface());
+    button_at(frame, area, code.into(), label, tone);
     area
 }
 
@@ -330,15 +330,14 @@ fn key_hint(code: KeyCode, label: &str) -> &'static str {
 }
 
 /// `[label key]`: every button is quiet text, in `tone` when it is the main
-/// one, on `ground`, and gets one of its own only under the pointer. Its key
-/// is dimmer than the label, or marked in it when it is part of it.
+/// one, and gets a ground of its own only under the pointer. Its key is
+/// dimmer than the label, or marked in it when it is part of it.
 pub fn button_at(
     frame: &mut Frame,
     area: Rect,
     press: KeyEvent,
     label: &str,
     tone: Option<theme::Rgb>,
-    ground: Color,
 ) {
     let lit = hovered(area);
     let p = theme::p();
@@ -363,6 +362,25 @@ pub fn button_at(
             (faint, Style::new().fg(theme::muted()), accent, faint)
         }
     };
+    let mut spans = vec![Span::styled("[", brackets)];
+    spans.extend(label_spans(press, label, style, mark, hint_style));
+    spans.push(Span::styled("]", brackets));
+    // Over whatever is there, such as a long title.
+    frame.render_widget(Clear, area);
+    fill(frame, area, theme::surface());
+    frame.render_widget(Line::from(spans), area);
+    press_area(area, press);
+}
+
+/// The label of a button that presses `press`, and its key: marked in the
+/// label when it is part of it, after it otherwise.
+fn label_spans(
+    press: KeyEvent,
+    label: &str,
+    style: Style,
+    mark: Style,
+    hint_style: Style,
+) -> [Span<'static>; 4] {
     let marked = match press.code {
         KeyCode::Char(letter) if press.modifiers.is_empty() => {
             label.find(letter).map(|at| at..at + letter.len_utf8())
@@ -371,24 +389,64 @@ pub fn button_at(
         _ => None,
     }
     .unwrap_or(label.len()..label.len());
-    let (before, after) = (&label[..marked.start], &label[marked.end..]);
     let mut hint = key_hint(press.code, label).to_string();
     if !hint.is_empty() {
         hint.insert(0, ' ');
     }
-    // Over whatever is there, such as a long title.
-    frame.render_widget(Clear, area);
-    fill(frame, area, ground);
-    let line = Line::from(vec![
-        Span::styled("[", brackets),
-        Span::styled(before.to_string(), style),
-        Span::styled(label[marked].to_string(), mark),
-        Span::styled(after.to_string(), style),
+    [
+        Span::styled(label[..marked.start].to_string(), style),
+        Span::styled(label[marked.clone()].to_string(), mark),
+        Span::styled(label[marked.end..].to_string(), style),
         Span::styled(hint, hint_style),
-        Span::styled("]", brackets),
-    ]);
-    frame.render_widget(line, area);
+    ]
+}
+
+/// The cells of ground left and right of a chip's label.
+const CHIP_PAD: u16 = 2;
+
+/// How wide the chip that presses `code` is: padding instead of brackets.
+pub fn chip_width(code: KeyCode, label: &str) -> u16 {
+    button_width(code, label) - 2 + CHIP_PAD * 2
+}
+
+/// A button that floats on the canvas: only its own ground sets it apart,
+/// and that lights up under the pointer.
+pub fn chip(frame: &mut Frame, area: Rect, press: KeyEvent, label: &str) {
+    let lit = hovered(area);
+    let (text, hint) = if lit {
+        (theme::text(), theme::muted())
+    } else {
+        (theme::muted(), theme::faint())
+    };
+    let style = Style::new().fg(text);
+    let mark = Style::new().fg(theme::accent()).bold();
+    fill(frame, area, chip_ground(lit));
+    let label_area = Rect {
+        x: area.x + CHIP_PAD,
+        ..area
+    }
+    .intersection(area);
+    let spans = label_spans(press, label, style, mark, Style::new().fg(hint));
+    frame.render_widget(Line::from(spans.to_vec()), label_area);
     press_area(area, press);
+}
+
+/// A chip's ground: the surface, blended a little towards the text, as the
+/// surface alone is hard to tell from the canvas.
+pub fn chip_ground(lit: bool) -> Color {
+    let p = theme::p();
+    theme::blend(p.surface, p.text, if lit { 0.24 } else { 0.08 })
+}
+
+/// `[×]`: a button of one glyph in its own colour, which fills all of it
+/// when it is `lit`.
+pub fn glyph_button(buf: &mut Buffer, area: Rect, glyph: &str, color: Color, lit: bool) {
+    let style = if lit {
+        Style::new().fg(theme::bg()).bg(color).bold()
+    } else {
+        Style::new().fg(color)
+    };
+    Span::styled(format!("[{glyph}]"), style).render(area, buf);
 }
 
 /// The ground of what is under the pointer: a soft neutral grey.
@@ -485,15 +543,15 @@ pub enum CaseAction {
 impl CaseAction {
     pub const ALL: [CaseAction; 3] = [CaseAction::Run, CaseAction::Edit, CaseAction::Delete];
 
+    /// Plain text, one cell wide, that no terminal shows as an emoji.
     pub fn icon(self) -> &'static str {
         match self {
-            CaseAction::Run => icons::RUN,
-            CaseAction::Edit => icons::EDIT,
-            CaseAction::Delete => icons::DELETE,
+            CaseAction::Run => "►",
+            CaseAction::Edit => "✎",
+            CaseAction::Delete => "×",
         }
     }
 
-    /// Its colour under the pointer.
     pub fn color(self) -> Color {
         match self {
             CaseAction::Run | CaseAction::Edit => theme::accent(),
@@ -598,6 +656,37 @@ pub fn field(label: &str, label_width: usize, value: Vec<Span<'static>>) -> Line
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_case_icon_is_one_cell_wide() {
+        for action in CaseAction::ALL {
+            assert_eq!(action.icon().width(), 1, "{action:?}");
+        }
+    }
+
+    /// Without a line around it, a chip is only its ground.
+    #[test]
+    fn a_chip_stands_out_in_every_theme() {
+        let luminance = |color: Color| match color {
+            Color::Rgb(r, g, b) => [(r, 0.2126), (g, 0.7152), (b, 0.0722)]
+                .into_iter()
+                .map(|(part, weight)| (part as f64 / 255.0).powf(2.2) * weight)
+                .sum::<f64>(),
+            // A terminal with 256 colours: different ones are all there is.
+            _ => f64::NAN,
+        };
+        for name in theme::ThemeName::ALL {
+            theme::set(name);
+            for (under, over) in [
+                (theme::bg(), chip_ground(false)),
+                (chip_ground(false), chip_ground(true)),
+            ] {
+                assert_ne!(under, over, "{name:?}");
+                let (a, b) = (luminance(under) + 0.05, luminance(over) + 0.05);
+                assert!(a.is_nan() || a.max(b) / a.min(b) > 1.2, "{name:?}");
+            }
+        }
+    }
 
     #[test]
     fn only_cut_text_can_be_revealed() {

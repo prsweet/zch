@@ -14,14 +14,14 @@ Click Competitive Companion on a Codeforces problem and the source file opens in
 ## Features
 
 - **Problem import** — Competitive Companion sends problems to `127.0.0.1:10043`; zch creates the file from your boilerplate, saves the samples and opens it in Zed.
-- **Fast runs** — binaries are cached by source and flags, so unchanged code replays instantly. Run every case, or one alone with the icon after its number. Each case reports its verdict, time and peak memory, and runaway programs are killed at the time limit.
+- **Fast runs** — binaries are cached by source and flags, so unchanged code replays instantly. Run every case, or one alone with the `[►]` after its number. Each case reports its verdict, time and peak memory, and runaway programs are killed at the time limit.
 - **Clear verdicts** — every case shows input, expected and got side by side, with the exact characters of a wrong answer marked. Accepted cases fold away.
 - **Judge-style checking** — token (default), line, case-insensitive, floating-point or a custom testlib-style checker.
 - **Interactive problems** — a problem without samples runs live on a pseudo-terminal.
 - **Codeforces submission** — one key submits through Safari in the background, and the verdict streams back.
 - **Read anything cut short** — double-click a box, error or message that did not fit to open it whole.
 - **Four themes** — prsweet (default), catppuccin, obsidian and daylight (light).
-- **Two layouts** — full (default) puts the app bar and folder path on their own rows with a blank row above the console; compact puts them on one header line and drops that blank row. The cases keep the same spacing in both.
+- **Two layouts** — full (default) puts the app bar and folder path on their own rows with a blank row under the submissions; compact puts them on one header line and drops that blank row. The cases keep the same spacing in both.
 - **C++, Python 3 and Java** — compile flags are explicit tags you set per language; zch adds none of its own.
 
 ## Prerequisites
@@ -29,7 +29,7 @@ Click Competitive Companion on a Codeforces problem and the source file opens in
 - **macOS** — submission uses Safari and Apple Events.
 - **[Zed](https://zed.dev/)** with its command-line tool installed (command palette → `cli: install`, so `zed` works in a terminal), and the **[Competitive Companion](https://github.com/jmerle/competitive-companion)** browser extension. zch opens each new problem with `zed -a <file>`.
 - A **compiler** for your language: Apple Clang or Homebrew `g++` for C++, `python3`, or a JDK.
-- A **[Nerd Font](https://www.nerdfonts.com/)** in your terminal, for the file, folder and test case icons.
+- A **[Nerd Font](https://www.nerdfonts.com/)** in your terminal, for the file and folder icons.
 - To submit: **Safari** with *Allow JavaScript from Apple Events* turned on (Settings → Advanced → *Show features for web developers*, then Develop → *Allow JavaScript from Apple Events*).
 
 ## Installation
@@ -131,7 +131,7 @@ And these keys to `~/.config/zed/keymap.json`:
 
 After you move or rename a problems folder, run `zch sync` in it to link the files with your saved cases again.
 
-The row above the console has buttons to run, submit and add a case, and every case has icons to run, edit or delete just that one. `[help]` (`Ctrl-H`) lists the keys for the mode you are in, and its lines can be clicked. Editing, interactive sessions, mouse support and the limits on large output are covered in [docs/usage.md](docs/usage.md).
+The buttons under the cases run all of them, submit, and add a case; `[►] [✎] [×]` after a case's number run, edit or delete just that one. `[help]` (`Ctrl-H`) lists the keys for the mode you are in, and its lines can be clicked. Editing, interactive sessions, mouse support and the limits on large output are covered in [docs/usage.md](docs/usage.md).
 
 ## Configuration
 
@@ -149,7 +149,7 @@ New files start from `~/.zch/boilerplate.cpp` (or `.py` / `.java`). All options,
 
 ## Codeforces submission
 
-`s` opens a confirmation sheet with the problem, file, language and your last local result. `Enter` submits through Safari in a background tab, using the account you are already signed into. The verdict streams into the submissions at the bottom right: green for accepted, yellow for pretests passed, red for rejected.
+`s` opens a confirmation sheet with the problem, file, language and your last local result. `Enter` submits through Safari in a background tab, using the account you are already signed into. The verdict streams into the submissions at the bottom: green for accepted, yellow for pretests passed, red for rejected.
 
 - **CAPTCHA:** Safari comes to the front; solve it and polling continues on its own.
 - **403 / 429 from Codeforces:** the submission is marked *blocked* instead of waiting forever. If the page refused before sending, nothing was submitted; if after, the tab stays open so you can check the verdict on the site.

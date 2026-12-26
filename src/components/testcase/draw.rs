@@ -15,7 +15,7 @@ use super::{
     ActiveBox, CaseFocus, CaseVerdict, CaseView, RunState, TestCase,
     layout::{
         BOX_EDGE, BOX_FRAME_ROWS, BOX_GAP, BOX_PAD_X, CARD_GAP, CARD_PAD_RIGHT, HEADER_GAP,
-        HEADER_ROWS, ICON_GAP, ICON_WIDTH, LABEL_COLUMN, LABEL_START, text_area,
+        HEADER_ROWS, ICON_GAP, ICON_WIDTH, LABEL_COLUMN, LABEL_START, VERDICT_GAP, text_area,
     },
     output::{pane_lines, pane_lines_cut},
 };
@@ -29,13 +29,13 @@ impl TestCase {
     /// content starts on the row right below the header:
     ///
     /// ```text
-    /// ▎ 02  R  E  D       wrong answer               9 ms · 3.0 MB -
+    /// ▎ 02 [►] [✎] [×]    wrong answer               9 ms · 3.0 MB -
     ///    in  5
     ///        6
     ///    exp  10                       ░ 0 ░░░░░░░░░░   (got: a tinted panel)
     /// ```
     ///
-    /// R, E and D are the run, edit and delete icons.
+    /// The icons run, edit and delete the case.
     /// The rail marks focus only (selected, editing, delete target); the
     /// verdict is a word in its colour, which colours in as it arrives.
     pub fn draw_tc(&mut self, buf: &mut Buffer, area: Rect, view: &CaseView) {
@@ -226,8 +226,9 @@ impl TestCase {
         };
         // The icons follow the number. Their cells are kept without them
         // too, so nothing shifts when the mode changes.
-        let icons_x = region.x + (left.width() as u16).max(LABEL_COLUMN + 1);
-        let start = icons_x + ICON_WIDTH * CaseAction::ALL.len() as u16 + ICON_GAP;
+        let icons_x = region.x + left.width() as u16;
+        let icons_width = (ICON_GAP + ICON_WIDTH) * CaseAction::ALL.len() as u16;
+        let start = icons_x + icons_width + VERDICT_GAP;
 
         let mut right = vec![];
         if view.focus == CaseFocus::Delete {
@@ -266,16 +267,13 @@ impl TestCase {
         if view.icons {
             for (index, action) in CaseAction::ALL.into_iter().enumerate() {
                 let area = Rect {
-                    x: icons_x + index as u16 * ICON_WIDTH,
+                    x: icons_x + ICON_GAP + index as u16 * (ICON_GAP + ICON_WIDTH),
                     width: ICON_WIDTH,
                     ..row
                 }
                 .intersection(region);
-                let icon = Span::styled(
-                    format!(" {} ", action.icon()),
-                    Style::new().fg(theme::faint()),
-                );
-                icon.render(area, buf);
+                // The pointer lights it up once it is on screen.
+                ui::glyph_button(buf, area, action.icon(), action.color(), false);
                 self.icon_areas[index] = area;
             }
         }
@@ -575,16 +573,10 @@ mod tests {
                     number,
                     ..view(CaseFocus::None, ActiveBox::None, RunState::Idle)
                 };
-                for width in 26..120 {
+                for width in 30..120 {
                     let title = row(&mut tc, width, &look);
                     let words = verdict.label(width < 56);
-                    let icons = format!(
-                        "{number:02}{} {}  {}  {} ",
-                        " ".repeat(usize::from(number < 100)),
-                        icons::RUN,
-                        icons::EDIT,
-                        icons::DELETE
-                    );
+                    let icons = format!(" {number:02} [►] [✎] [×] ");
                     assert!(title.contains(&icons), "{width}: {title}");
                     assert!(title.contains(&format!("  {words} ")), "{width}: {title}");
                     assert!(
@@ -606,10 +598,7 @@ mod tests {
                             ..look
                         },
                     );
-                    let blank = title
-                        .replace(icons::RUN, " ")
-                        .replace(icons::EDIT, " ")
-                        .replace(icons::DELETE, " ");
+                    let blank = title.replace("[►] [✎] [×]", &" ".repeat(11));
                     assert_eq!(hidden, blank);
                     assert!(tc.icon_areas.iter().all(|area| area.is_empty()));
                 }

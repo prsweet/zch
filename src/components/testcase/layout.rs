@@ -29,7 +29,7 @@ pub(super) const BOX_GAP: u16 = 1;
 /// each box naming itself in its top row:
 ///
 /// ```text
-/// ▎ 01  R  E  D        wrong answer            4 ms -
+/// ▎ 01 [►] [✎] [×]     wrong answer            4 ms -
 /// ▎
 /// ▎ ▐                                     inp
 /// ▎ ▐  5
@@ -37,13 +37,14 @@ pub(super) const BOX_GAP: u16 = 1;
 /// ▎ ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 /// ```
 pub(super) const LABEL_START: u16 = 2;
-/// A case number is right-aligned in this; a third digit runs into the cell
-/// the icons leave free.
+/// A case number is right-aligned in this; a third digit moves the icons.
 pub(super) const LABEL_COLUMN: u16 = 2;
-/// Each icon after the case number: a space, the glyph and a space.
+/// Each icon after the case number: the glyph in brackets.
 pub(super) const ICON_WIDTH: u16 = 3;
-/// Blank cells between the icons and a verdict that has to move for them.
+/// Blank cells before each icon.
 pub(super) const ICON_GAP: u16 = 1;
+/// Blank cells between the icons and a verdict that has to move for them.
+pub(super) const VERDICT_GAP: u16 = 2;
 /// Room right of the boxes, matching the room left of them.
 pub(super) const CARD_PAD_RIGHT: u16 = LABEL_START;
 /// The rows a box takes around its text: padding and the floor.

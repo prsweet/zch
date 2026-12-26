@@ -812,8 +812,9 @@ fn submissions_panel_scrolls_internally() {
     terminal.draw(|f| helper.draw(f)).unwrap();
     let area = helper.submissions_area;
     assert_eq!(
-        area.height as usize, SUBMISSION_VIEWPORT,
-        "at most a few submissions"
+        area.height as usize,
+        SUBMISSION_VIEWPORT + 1,
+        "a title row, then at most a few submissions"
     );
     let wheel = |kind| {
         Event::Mouse(MouseEvent {
@@ -2199,7 +2200,7 @@ fn every_area_is_in_place_at_each_size() {
             dump_screen(&terminal);
             let screen = screen_text(&terminal);
             assert!(!screen.contains("too small"), "{screen}");
-            assert!(screen.contains("opening Codeforces E"), "{screen}");
+            assert!(screen.contains("Submissions"), "{screen}");
             assert!(row_text(&terminal, height - 1).contains("help"), "{screen}");
             assert_eq!(helper.tc_list.testcases[1].row_height(), 11);
 
@@ -3353,7 +3354,7 @@ fn a_press_that_slides_off_its_button_does_nothing() {
     helper.handle_event(key(KeyCode::Char('x')));
     assert!(matches!(helper.input_mode, InputMode::DeleteSelect));
     terminal.draw(|f| helper.draw(f)).unwrap();
-    click(&mut helper, &terminal, "[confirm ⏎]");
+    click(&mut helper, &terminal, "confirm ⏎");
     assert!(matches!(helper.input_mode, InputMode::ConfirmDelete));
     terminal.draw(|f| helper.draw(f)).unwrap();
 
@@ -3454,12 +3455,8 @@ fn the_footer_names_actions_and_the_help_names_keys() {
     let mut helper = judged_helper(work, &FsOps::with_root(root.clone()));
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
     terminal.draw(|f| helper.draw(f)).unwrap();
-    let actions = row_text(&terminal, 27);
-    assert!(
-        actions.starts_with("  [run all] [submit] [add]  "),
-        "{actions}"
-    );
-    assert_eq!(actions.matches('[').count(), 3, "{actions}");
+    let actions = row_text(&terminal, 24);
+    assert_eq!(actions.trim(), "run all      submit      add");
     let normal = row_text(&terminal, 29);
     assert!(normal.trim_end().ends_with("[help]"), "{normal}");
     assert_eq!(normal.matches('[').count(), 1, "{normal}");
@@ -3473,9 +3470,8 @@ fn the_footer_names_actions_and_the_help_names_keys() {
             "{typing}"
         );
         assert_eq!(typing.matches('[').count(), 2, "{typing}");
-        let actions = row_text(&terminal, 27);
-        assert!(!actions.contains('['), "{actions}");
-        assert!(actions.contains("opening Codeforces E"), "{actions}");
+        assert_eq!(row_text(&terminal, 24).trim(), "");
+        assert!(row_text(&terminal, 27).contains("opening Codeforces E"));
         click(&mut helper, &terminal, &format!("[{exit}]"));
         assert!(matches!(helper.input_mode, InputMode::Normal));
     }
@@ -3510,6 +3506,11 @@ fn the_footer_names_actions_and_the_help_names_keys() {
     assert!(live.cmd_run().is_some());
     live.handle_event(key(KeyCode::Esc));
     assert!(matches!(live.input_mode, InputMode::Normal));
+    let mut small =
+        Terminal::new(TestBackend::new(crate::components::splash::MIN_WIDTH, 21)).unwrap();
+    small.draw(|f| live.draw(f)).unwrap();
+    let actions = row_text(&small, 18);
+    assert_eq!(actions.trim(), "type ⏎      stop esc      restart");
     for mut helper in [start, helper, running, live] {
         for (width, height) in [(100, 30), (crate::components::splash::MIN_WIDTH, 21)] {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -3607,29 +3608,26 @@ fn both_layouts_stack_header_body_footer_and_rules() {
             assert_eq!(buf[(width - 1, console_y)].bg, theme::surface());
             assert!(row_text(&terminal, console_y).contains("[help]"));
             let subs = helper.submissions_area;
-            assert_eq!(subs.height, 1, "one submission: {subs:?}");
-            let actions_y = console_y - layout.footer_pad - 1;
-            assert!(row_text(&terminal, actions_y).starts_with("  [run all] [submit]"));
-            if width == min_w {
-                assert_eq!(subs.bottom(), actions_y, "on a row of its own");
-            } else {
-                assert_eq!(subs.y, actions_y, "beside the buttons");
-            }
+            assert_eq!(subs.height, 2, "title + 1 submission row: {subs:?}");
+            assert_eq!(subs.bottom() + layout.footer_pad, console_y);
+            let actions_y = subs.y - 2;
+            assert!(row_text(&terminal, actions_y).contains("run all      submit"));
+            assert_eq!(row_text(&terminal, actions_y + 1).trim(), "", "{screen}");
             if !compact {
                 assert_eq!(row_text(&terminal, console_y - 1).trim(), "", "{screen}");
                 assert_eq!(buf[(0, console_y - 1)].bg, theme::bg());
             }
             // The cases run right up to a blank row, and there is no line.
-            assert_eq!(row_text(&terminal, subs.y - 1).trim(), "", "{screen}");
+            assert_eq!(row_text(&terminal, actions_y - 1).trim(), "", "{screen}");
             assert_eq!(
                 body_top as usize + helper.tc_list.available_height,
-                (subs.y - 1) as usize,
+                (actions_y - 1) as usize,
                 "{screen}"
             );
 
             // Clicking a button where it is drawn works in both layouts.
             if width >= 120 {
-                click(&mut helper, &terminal, "[add]");
+                click(&mut helper, &terminal, "add ");
                 assert_eq!(helper.input_mode, InputMode::Editing);
                 helper.handle_event(key(KeyCode::Esc));
                 assert_eq!(helper.input_mode, InputMode::Normal);
@@ -3647,8 +3645,8 @@ fn both_layouts_stack_header_body_footer_and_rules() {
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|f| helper.draw(f)).unwrap();
         assert_eq!(helper.submissions_area.height, 0);
-        let actions_y = 22 - layout.footer_pad;
-        assert!(row_text(&terminal, actions_y).contains("[run all]"));
+        let actions_y = 21;
+        assert!(row_text(&terminal, actions_y).contains("run all"));
         assert_eq!(
             body_top as usize + helper.tc_list.available_height + 1,
             actions_y as usize
@@ -4125,7 +4123,7 @@ fn one_blank_row_between_the_cases_and_the_action_row() {
         let rule_y = layout.header_rows();
         let body_top = rule_y + 2;
         // The blank row above the buttons.
-        let gap = height - 3 - layout.footer_pad;
+        let gap = height - 4;
 
         // Draws, then checks the gaps: the row right above the lower one is
         // the case's own last row (its rail), and both are blank. Gives back
@@ -4142,7 +4140,7 @@ fn one_blank_row_between_the_cases_and_the_action_row() {
                 let buf = terminal.backend().buffer();
                 assert_eq!(row_text(terminal, gap).trim(), "", "{what}\n{screen}");
                 assert_eq!(
-                    row_text(terminal, gap + 1).contains("[run all]"),
+                    row_text(terminal, gap + 1).contains("run all"),
                     helper.input_mode == InputMode::Normal,
                     "{what}\n{screen}"
                 );
@@ -4301,7 +4299,7 @@ fn case_icons_act_on_their_own_case() {
         let folded = folds(&helper);
         assert_eq!(folded, [true, false, false]);
 
-        // Right after the number, quiet until the pointer is on one.
+        // Right after the number, and filled while the pointer is on one.
         let run = icon_of(&helper, 1, Run);
         for (action, colour) in [
             (Run, theme::accent()),
@@ -4313,16 +4311,21 @@ fn case_icons_act_on_their_own_case() {
             draw!();
             let cell = terminal.backend().buffer()[(at.x, at.y)].clone();
             assert_eq!(cell.symbol(), action.icon());
-            assert_eq!(cell.fg, theme::faint());
+            assert_eq!((cell.fg, cell.bg), (colour, theme::bg()));
             helper.handle_event(mouse(MouseEventKind::Moved, Position::new(at.x + 1, at.y)));
             draw!();
             let buffer = terminal.backend().buffer();
-            assert_eq!(buffer[(at.x, at.y)].fg, colour);
-            for x in at.x - 1..=at.x + 1 {
-                assert_eq!(buffer[(x, at.y)].bg, crate::components::ui::hover());
+            for x in at.x - 2..=at.x + 2 {
+                let on = x.abs_diff(at.x) <= 1;
+                let cell = &buffer[(x, at.y)];
+                assert_eq!(cell.bg == colour, on, "exactly the 3 cells");
+                assert!(!on || cell.fg == theme::bg());
+                let press = crate::components::ui::press_at(Position::new(x, at.y));
+                assert_eq!(press == Some(Press::Case(1, action)), on);
             }
         }
         assert_eq!(run.x, 8, "a blank cell after the number");
+        assert!(row_text(&terminal, run.y).contains(" 02 [►] [✎] [×]  "));
 
         // Sliding off is a way out, to the next icon too.
         let edit = icon_of(&helper, 1, Edit);
@@ -4633,6 +4636,8 @@ fn a_single_case_run_never_counts_as_all_passed() {
 /// `ZCH_DUMP=1 cargo test the_action_row -- --nocapture` prints every screen.
 #[test]
 fn the_action_row_sits_above_the_console() {
+    use crate::components::ui;
+
     let root = temp_root("action_row");
     let fs_ops = FsOps::with_root(root.clone());
     let work = root.join("problems");
@@ -4686,14 +4691,13 @@ fn the_action_row_sits_above_the_console() {
                 }
 
                 let console_y = height - 1;
-                let actions_y = console_y - layout.footer_pad - 1;
                 let rows = count.min(4) as u16;
-                let stacked = width == min_width;
-                let top = match (rows, stacked) {
-                    (0, _) => actions_y,
-                    (_, true) => actions_y - rows,
-                    (_, false) => actions_y + 1 - rows,
+                // The title and the rows, then the blank row under the buttons.
+                let top = match rows {
+                    0 => console_y,
+                    _ => console_y - layout.footer_pad - rows - 1,
                 };
+                let actions_y = top - 2;
                 let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
                 let mut check = |helper: &mut Helper, mode: &str, buttons: &str| {
                     terminal.draw(|f| helper.draw(f)).unwrap();
@@ -4711,64 +4715,83 @@ fn the_action_row_sits_above_the_console() {
                     let only = 1 + usize::from(mode == "editing");
                     assert_eq!(console.matches('[').count(), only, "{console}");
                     assert_eq!(buffer[(width - 1, console_y)].bg, theme::surface());
-                    for y in actions_y + 1..console_y {
+                    if layout.footer_pad > 0 {
+                        assert_eq!(row_text(&terminal, console_y - 1).trim(), "", "{screen}");
+                    }
+
+                    // The buttons float: a blank row above and below, in the
+                    // middle of the screen, and only they have a ground. All
+                    // of it can be clicked.
+                    for y in [actions_y - 1, actions_y + 1] {
                         assert_eq!(row_text(&terminal, y).trim(), "", "{what}\n{screen}");
                     }
-
-                    // The buttons are above it, on the canvas.
-                    let actions = row_text(&terminal, actions_y);
-                    if buttons.is_empty() {
-                        assert!(!actions.contains('['), "{what}\n{screen}");
-                    } else {
-                        let start = format!("  {buttons}  ");
-                        assert!(actions.starts_with(&start), "{what}\n{screen}");
+                    assert_eq!(row_text(&terminal, actions_y).trim(), buttons, "{screen}");
+                    let chip = |x: &u16| buffer[(*x, actions_y)].bg != theme::bg();
+                    let chips: Vec<u16> = (0..width).filter(chip).collect();
+                    if let (Some(first), Some(last)) = (chips.first(), chips.last()) {
+                        let label = buttons.chars().count() as u16;
+                        assert_eq!(last + 1 - first, label + 4, "two cells of padding");
+                        assert!((width - last - 1).abs_diff(*first) <= 1, "{screen}");
                     }
-                    for x in 0..28 {
-                        assert_eq!(buffer[(x, actions_y)].bg, theme::bg(), "{what}");
+                    for x in 0..width {
+                        let press = ui::press_at(Position::new(x, actions_y));
+                        assert_eq!(press.is_some(), chips.contains(&x), "{what}: {x}");
                     }
 
-                    // The submissions end at the right gutter, newest first.
+                    // The submissions under their title, newest first.
                     let area = helper.submissions_area;
-                    assert_eq!(area.height, rows, "{what}\n{screen}");
-                    if rows > 0 {
-                        assert_eq!((area.y, area.right()), (top, width - 2), "{what}");
-                        assert!(
-                            row_text(&terminal, top).contains(" E_No_Trace "),
-                            "{screen}"
-                        );
-                        if stacked {
-                            assert_eq!(area.x, 2, "over the full width");
-                        } else {
-                            assert!(area.x >= 2 + 24 + 2, "clear of the buttons");
-                        }
+                    if rows == 0 {
+                        assert!(area.is_empty() && !screen.contains("Submissions"));
+                    } else {
+                        assert_eq!(area, Rect::new(0, top, width, rows + 1), "{what}");
+                        let title = row_text(&terminal, top);
+                        assert!(title.starts_with("  Submissions "), "{title}");
+                        assert!(title.trim_end().ends_with(" done"), "{title}");
+                        let newest = row_text(&terminal, top + 1);
+                        assert!(newest.contains(" E_No_Trace "), "{newest}");
+                        assert!(newest.contains(" waiting for "), "{newest}");
+                        assert_eq!(buffer[(0, top)].bg, theme::bg());
                     }
                     assert_eq!(!helper.submissions_scrollbar_area.is_empty(), count > 4);
 
                     // One blank row, then the cases, and no line in between.
-                    assert_eq!(row_text(&terminal, top - 1).trim(), "", "{what}\n{screen}");
                     let body_top = layout.header_rows() + 2;
                     let body = helper.tc_list.available_height;
-                    assert_eq!(body as u16, top - 1 - body_top, "{what}\n{screen}");
+                    assert_eq!(body as u16, actions_y - 1 - body_top, "{what}\n{screen}");
                     assert!(body >= 4, "{what}\n{screen}");
                     for y in body_top..height {
                         assert!(!row_text(&terminal, y).starts_with(['▁', '▔', '─']));
                     }
                 };
 
-                check(&mut helper, "normal", "[run all] [submit] [add]");
+                check(&mut helper, "normal", "run all      submit      add");
                 assert!(helper.cmd_run().is_some());
-                check(&mut helper, "running", "[cancel run esc]");
+                check(&mut helper, "running", "cancel run esc");
                 helper.handle_event(key(KeyCode::Esc));
                 helper.handle_event(key(KeyCode::Char('e')));
                 check(&mut helper, "editing", "");
                 helper.handle_event(key(KeyCode::Esc));
                 helper.handle_event(key(KeyCode::Char('x')));
-                check(&mut helper, "delete-select", "[confirm ⏎] [cancel esc]");
+                check(&mut helper, "delete-select", "confirm ⏎      cancel esc");
                 helper.handle_event(key(KeyCode::Esc));
                 helper.tc_list.clear();
                 terminal.draw(|f| helper.draw(f)).unwrap();
                 let actions = row_text(&terminal, actions_y);
-                assert!(actions.starts_with("  [run] [submit] [add]"), "{actions}");
+                assert_eq!(actions.trim(), "run      submit      add");
+                // All of a chip lights up, from its first cell on.
+                // `find` gives the second cell of the label.
+                let label = find(&terminal, "submit");
+                let chip = label.x - 3..label.x + 7;
+                helper.handle_event(mouse(
+                    MouseEventKind::Moved,
+                    Position::new(chip.start, label.y),
+                ));
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                for x in chip.start - 1..=chip.end {
+                    let on = chip.contains(&x);
+                    let ground = terminal.backend().buffer()[(x, label.y)].bg;
+                    assert_eq!(ground == ui::chip_ground(true), on, "{what}");
+                }
             }
         }
 

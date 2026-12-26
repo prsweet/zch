@@ -213,10 +213,6 @@ pub mod icons {
     pub const PROMPT: &str = "❯";
     /// The focus rail at the left edge of the selected case or pane.
     pub const RAIL: &str = "▎";
-    /// Play, pencil and trash: what can be done to one test case.
-    pub const RUN: &str = "\u{f04b}";
-    pub const EDIT: &str = "\u{f040}";
-    pub const DELETE: &str = "\u{f1f8}";
 }
 
 /// A one-cell scrollbar: no track, a half-block thumb in the border colour
