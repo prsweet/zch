@@ -13,8 +13,7 @@
 //! ▎ 02  R   E   D           wrong answer                        9 ms · 3.0 MB -
 //! ▎     5
 //! ▎     10                          │ 0
-//!
-//! ──────────────────────────────────────────────────────────────────────────  line (surface)
+//! ──────────────────────────────────────────────────────────────────────────  line (canvas)
 //!   Submissions                                           1 judging · 1 done  (surface)
 //!   ⠹ E_Prime_Destruction   running on test 4                           12 s  ┐ halfway to
 //!   ✓ D_Separate_Lily       accepted                                          ┘ the surface
@@ -27,20 +26,20 @@
 //!   zch   ~ › cp › round912                          ● E_Prime_Destruction     header
 //! ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────  progress
 //!   ...
-//!
-//! ──────────────────────────────────────────────────────────────────────────  line (surface)
+//! ──────────────────────────────────────────────────────────────────────────  line (canvas)
 //!   Submissions                                           1 judging · 1 done  (surface)
 //!   ⠹ E_Prime_Destruction   running on test 4                           12 s  ┐ halfway to
 //!   ✓ D_Separate_Lily       accepted                                          ┘ the surface
 //!  NORMAL  1 of 3 failed · 1.24 s                             P   S   A   H   console
 //! ```
 //!
-//! The footer has the header's line upside down: a row on the surface whose top
-//! edge is the line. Progress shows in the header's only.
+//! The footer has a line like the header's, at the bottom edge of the blank row
+//! below the cases, so it touches the submissions' title bar or the console.
+//! Progress shows in the header's only.
 //!
-//! Without submissions all of their rows are gone: one blank row and the line
-//! between the cases and the console. Before the first problem help is the only
-//! icon in the console.
+//! Without submissions all of their rows are gone: the row with the line is all
+//! there is between the cases and the console. Before the first problem help is
+//! the only icon in the console.
 //!
 //! One column that only gets narrower. Each layout's minimum size is what
 //! the splash needs inside its chrome, so nothing is ever drawn half-clipped;
@@ -109,10 +108,10 @@ impl FrameLayout {
         HEADER_PAD + self.app_bar_rows + 1
     }
 
-    /// The header, rule and gap above the splash; a gap, the footer's line and
-    /// the console below it. The cases need less than the splash.
+    /// The header, rule and gap above the splash; the gap with the footer's
+    /// line and the console below it. The cases need less than the splash.
     const fn chrome_rows(self) -> u16 {
-        self.header_rows() + 1 + BODY_GAP + BODY_GAP + 1 + 1
+        self.header_rows() + 1 + BODY_GAP + BODY_GAP + 1
     }
 
     /// The smallest terminal height this layout draws without clipping.
@@ -132,7 +131,7 @@ struct Regions {
     header: Rect,
     rule: Rect,
     body: Rect,
-    /// The footer's line, above the submissions or else the console.
+    /// The blank row below the body, with the footer's line at its bottom edge.
     footer_rule: Rect,
     /// The title bar and a row for each submission shown, or no rows at all.
     submissions: Rect,
@@ -140,9 +139,9 @@ struct Regions {
 }
 
 /// The frame's geometry for `layout`: its header, the progress rule, the body
-/// and a blank row, then the footer: its line, the submissions under their
-/// title bar, and the console on the last row. Submissions give way before the body does, down to
-/// `body_min` rows, the title bar with the last of them.
+/// and the row with the footer's line, then the submissions under their title
+/// bar, and the console on the last row. Submissions give way before the body
+/// does, down to `body_min` rows, the title bar with the last of them.
 fn regions(area: Rect, layout: FrameLayout, body_min: u16, submissions: u16) -> Regions {
     let row = |y: u16, height: u16| Rect {
         x: area.x,
@@ -155,17 +154,13 @@ fn regions(area: Rect, layout: FrameLayout, body_min: u16, submissions: u16) -> 
     let body_top = rule.bottom() + BODY_GAP;
     let console = row(area.bottom() - 1, 1);
 
-    // The footer's line and the title bar.
-    let taken = body_top + body_min + BODY_GAP + 2;
+    let taken = body_top + body_min + BODY_GAP + 1;
     let submissions = match submissions.min(console.y.saturating_sub(taken)) {
         0 => row(console.y, 0),
         rows => row(console.y - rows - 1, rows + 1),
     };
-    let footer_rule = row(submissions.y - 1, 1);
-    let body = inset(row(
-        body_top,
-        footer_rule.y.saturating_sub(BODY_GAP + body_top),
-    ));
+    let footer_rule = row(submissions.y - BODY_GAP, BODY_GAP);
+    let body = inset(row(body_top, footer_rule.y.saturating_sub(body_top)));
     Regions {
         header,
         rule,
@@ -456,7 +451,7 @@ mod tests {
         assert_eq!(r.console, Rect::new(0, 29, 100, 1));
         assert!(r.submissions.is_empty());
         assert_eq!(r.footer_rule, Rect::new(0, 28, 100, 1));
-        assert_eq!(r.body.bottom(), 27, "one quiet row above the footer");
+        assert_eq!(r.body.bottom(), 28, "right above the line's row");
 
         // Compact layout: one-line header.
         let r = regions(area, COMPACT, BODY_MIN, 0);
@@ -464,14 +459,14 @@ mod tests {
         assert_eq!(r.rule.y, 2);
         assert_eq!(r.body.y, 4, "one quiet row under the rule");
         assert_eq!(r.footer_rule.y, 28);
-        assert_eq!(r.body.bottom(), 27);
+        assert_eq!(r.body.bottom(), 28);
 
         // The submissions are the same in both.
         for layout in [FULL, COMPACT] {
             let r = regions(area, layout, BODY_MIN, 3);
             assert_eq!(r.submissions, Rect::new(0, 25, 100, 4), "title and three");
             assert_eq!(r.footer_rule.y, 24, "directly above the title");
-            assert_eq!(r.body.bottom(), 23, "one quiet row above the footer");
+            assert_eq!(r.body.bottom(), 24, "right above the line's row");
         }
     }
 
@@ -480,8 +475,8 @@ mod tests {
         for layout in [FULL, COMPACT] {
             for least in [BODY_MIN, splash::MIN_HEIGHT] {
                 let mut last = 5;
-                // Rule, gap, the body, gap, the footer's line, console.
-                let smallest = layout.header_rows() + least + 5;
+                // Rule, gap, the body, gap, console.
+                let smallest = layout.header_rows() + least + 4;
                 for height in (smallest..40).rev() {
                     let r = regions(Rect::new(0, 0, 60, height), layout, least, 4);
                     assert!(r.body.height >= least, "{layout:?}: {r:?}");
@@ -496,8 +491,8 @@ mod tests {
 
     #[test]
     fn the_minimum_is_what_the_splash_needs() {
-        assert_eq!(FULL.min_height(), 22);
-        assert_eq!(COMPACT.min_height(), 20);
+        assert_eq!(FULL.min_height(), 21);
+        assert_eq!(COMPACT.min_height(), 19);
         for layout in [FULL, COMPACT] {
             let r = regions(
                 Rect::new(0, 0, MIN_WIDTH, layout.min_height()),

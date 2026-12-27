@@ -26,8 +26,8 @@ The icons at the right end of the bottom row are what you need most: run all, su
 
 zch has two layouts; everything below the header is the same in both.
 
-- **Full** (default) — the app bar (`zch`, the version and the problem) sits on one row, and the folder path sits on its own row below. Pressing `d` turns the folder row into the directory console. Needs at least `48 × 22`.
-- **Compact** — a slim one-line header puts `zch`, the folder path and the problem on the same row (the version is on the `n` sheet). Parent folders give way first so the current folder stays visible, then the end of the problem name; only a folder name wider than half the row is cut. Pressing `d` takes over the header row. Needs at least `48 × 20`.
+- **Full** (default) — the app bar (`zch`, the version and the problem) sits on one row, and the folder path sits on its own row below. Pressing `d` turns the folder row into the directory console. Needs at least `48 × 21`.
+- **Compact** — a slim one-line header puts `zch`, the folder path and the problem on the same row (the version is on the `n` sheet). Parent folders give way first so the current folder stays visible, then the end of the problem name; only a folder name wider than half the row is cut. Pressing `d` takes over the header row. Needs at least `48 × 19`.
 
 Turn **Compact** on or off in the config sheet (`c`); it previews live.
 

@@ -702,12 +702,13 @@ impl Helper {
     }
 }
 
-/// The line on top of the footer: the header's upside down, and always plain.
+/// The line that sits on the footer, always plain. The rest of its row is the
+/// blank canvas below the cases.
 pub(super) fn draw_footer_rule(frame: &mut Frame, row: Rect) {
     frame.render_widget(
         Span::styled(
-            ui::TOP_RULE.repeat(row.width as usize),
-            Style::new().fg(theme::border()).bg(theme::surface()),
+            ui::BOTTOM_RULE.repeat(row.width as usize),
+            Style::new().fg(theme::border()).bg(theme::bg()),
         ),
         row,
     );
