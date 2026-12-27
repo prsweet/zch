@@ -4,7 +4,7 @@ Back to the [README](../README.md).
 
 ## Keys
 
-The icons at the right end of the bottom row are what you need most: run all, submit, add a case and help. Rest the pointer on one to see its name and key in place of the message. During a run the first is stop, which cancels it. What has no icon is a button in words there, such as `[Esc to save]` while editing, or the ones of an interactive session or of deleting. `Ctrl-H` or a click on the question mark lists all keys for the mode you are in; click a line there to do what it says.
+The icons at the right end of the bottom row are what you need most: run all, submit, add a case and help. Rest the pointer on one to see its name and key in place of the message. During a run the first is stop, which cancels it. What has no icon is a button in words there, such as `Esc to save` while editing, or the ones of an interactive session or of deleting. Those, and the buttons of a dialog, fill with their colour under the pointer and show their name and key in the same place; where there is no room for both, only the key. `Ctrl-H` or a click on the question mark lists all keys for the mode you are in; click a line there to do what it says.
 
 | Key | Action |
 | --- | --- |

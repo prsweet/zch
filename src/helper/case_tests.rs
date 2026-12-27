@@ -211,7 +211,7 @@ fn o_goes_back_to_the_original_samples_after_asking() {
         screen.contains("2 original samples replace your 5 cases"),
         "{screen}"
     );
-    assert!(screen.contains("[Keep mine esc]  [Replace ⏎]"), "{screen}");
+    assert!(screen.contains(" Keep mine    Replace "), "{screen}");
 
     // Esc keeps everything, the run included.
     helper.handle_event(key(KeyCode::Esc));

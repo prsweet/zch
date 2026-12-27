@@ -18,6 +18,7 @@
 - Rest the pointer on the folder or the problem name in the header to see it in full, and click to copy it.
 - Dialogs rise from the bottom bar over the full width, so the header and, for the short ones, your cases stay in view.
 - Dialogs work with the mouse alone: buttons to answer a question, arrows and fields in the config, `×` to remove a flag. The keys are in the help (`Ctrl-H`), whose lines can be clicked.
+- Buttons in words look and fill like the icons: bold in their own colour, with no brackets and no key on them. While the pointer is on one, the console shows its name and key.
 - The header is one row shorter than in 3.2.0: the rule sits in the padding row under the folder, giving the cases one more row (compact drops two more).
 - The line above the cases touches the header, with no gap between.
 - If the config can't be saved, the previewed theme and layout go back to the saved ones.

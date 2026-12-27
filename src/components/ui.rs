@@ -100,7 +100,7 @@ pub fn row_buf(buf: &mut Buffer, area: Rect, left: Line<'static>, right: Line<'s
     }
 }
 
-/// The name of a key, as the help lists it. Brackets are for buttons.
+/// The name of a key, as the help lists it.
 pub fn key(key: &str) -> Span<'static> {
     Span::styled(key.to_string(), Style::new().fg(theme::accent()).bold())
 }
@@ -244,10 +244,15 @@ pub fn sheet(
     opened: f32,
 ) -> Rect {
     let height = body_rows + SHEET_ROWS;
-    let sheet = sheet_frame(frame, area, title, tone, height, opened);
-    let title_row = sheet_row(sheet, 1);
-    if !esc.is_empty() && button_width(KeyCode::Esc, esc) < title_row.width {
-        button(frame, title_row, KeyCode::Esc, esc, None);
+    // The title ends before the button and the blank cell in front of it.
+    let room = area.width.saturating_sub(GUTTER * 2);
+    let taken = button_width(esc) + ICON_GAP;
+    let closes = !esc.is_empty() && taken < room;
+    let title_room = if closes { room - taken } else { room };
+    let title = truncate(title, title_room as usize);
+    let sheet = sheet_frame(frame, area, &title, tone, height, opened);
+    if closes {
+        button(frame, sheet_row(sheet, 1), "Esc", esc, theme::button());
     }
     Rect {
         height: sheet.height.saturating_sub(SHEET_ROWS),
@@ -279,128 +284,65 @@ pub fn ask_sheet(frame: &mut Frame, area: Rect, ask: &Ask, body_rows: u16, opene
 
 /// The two buttons of `ask` at the right end of `row`.
 pub fn ask_buttons(frame: &mut Frame, row: Rect, ask: &Ask) {
-    let action = button(frame, row, KeyCode::Enter, ask.action, Some(ask.tone));
+    let action = button(frame, row, "Enter", ask.action, theme::paint(ask.tone));
     let rest = Rect {
         width: action.x.saturating_sub(row.x + BUTTON_GAP),
         ..row
     };
-    button(frame, rest, KeyCode::Esc, ask.cancel, None);
+    button(frame, rest, "Esc", ask.cancel, theme::button());
 }
 
 /// The cells between two buttons.
 pub const BUTTON_GAP: u16 = 2;
 
-/// A button at the right end of `row` that presses `code`. Returns where it
+/// A button at the right end of `row` that presses `key`. Returns where it
 /// is.
-pub fn button(
-    frame: &mut Frame,
-    row: Rect,
-    code: KeyCode,
-    label: &str,
-    tone: Option<theme::Rgb>,
-) -> Rect {
-    let width = button_width(code, label).min(row.width);
+pub fn button(frame: &mut Frame, row: Rect, key: &str, label: &str, color: Color) -> Rect {
+    let width = button_width(label).min(row.width);
     let area = Rect {
         x: row.right() - width,
         width,
         height: 1,
         ..row
     };
-    button_at(frame, area, code.into(), label, tone);
+    key_button(frame, area, key, label, color);
     area
 }
 
-/// How wide the button that presses `code` is.
-pub fn button_width(code: KeyCode, label: &str) -> u16 {
-    let hint = key_hint(code, label);
-    let gap = usize::from(!hint.is_empty());
-    (Span::raw(label).width() + gap + Span::raw(hint).width() + 2) as u16
+/// How wide a button is: its label and a blank cell on each side.
+pub fn button_width(label: &str) -> u16 {
+    Span::raw(label).width() as u16 + 2
 }
 
-/// The key a button names after its label; a letter is marked in the label
-/// instead. Esc has a symbol too, but few people know it and some fonts
-/// lack it.
-fn key_hint(code: KeyCode, label: &str) -> &'static str {
-    match code {
-        KeyCode::Enter => "⏎",
-        KeyCode::Tab => "tab",
-        KeyCode::Esc if !label.contains("Esc") => "esc",
-        _ => "",
+/// A [`word_button`] on the surface that presses `key`. The console names it
+/// by its label, or by what it does when the label has the key in it, such as
+/// `Esc to save`.
+pub fn key_button(frame: &mut Frame, area: Rect, key: &str, label: &str, color: Color) {
+    let name = label.strip_prefix("Esc to ").unwrap_or(label);
+    let name = (name.to_lowercase(), key);
+    let buf = frame.buffer_mut();
+    word_button(buf, area, label, color, theme::surface(), (&name.0, name.1));
+    if let Some(press) = hinted_key(key) {
+        press_area(area, press);
     }
 }
 
-/// `[label key]`: every button is quiet text, in `tone` when it is the main
-/// one. Under the pointer all of it fills solid, brackets included: with
-/// `tone`, or with the grey of its text when it has none. Its key is dimmer
-/// than the label, or marked in it when it is part of it.
-pub fn button_at(
-    frame: &mut Frame,
+/// ` label `: a button in words, bold in its own colour. Under the pointer it
+/// fills like an [`icon`], and the console shows its `name` and its key, which
+/// is empty for what has none.
+pub fn word_button(
+    buf: &mut Buffer,
     area: Rect,
-    press: KeyEvent,
     label: &str,
-    tone: Option<theme::Rgb>,
+    color: Color,
+    ground: Color,
+    (name, key): (&str, &str),
 ) {
     let lit = hovered(area);
-    let p = theme::p();
-    let accent = Style::new().fg(theme::accent()).bold();
-    // The brackets, the label, a letter marked in it, and the key after it.
-    let (brackets, style, mark, hint_style) = match (tone, lit) {
-        (Some(tone), true) => {
-            let style = Style::new().fg(theme::bg()).bg(theme::paint(tone)).bold();
-            (style, style, style, style.fg(theme::blend(p.bg, tone, 0.3)))
-        }
-        (Some(tone), false) => {
-            let style = Style::new().fg(theme::paint(tone)).bold();
-            let dim = Style::new().fg(theme::blend(tone, p.surface, 0.4));
-            (style, style, style, dim)
-        }
-        (None, true) => {
-            let style = Style::new().fg(theme::bg()).bg(theme::muted()).bold();
-            // Weaker by less than on a tone, so it stays readable on grey.
-            let hint = style.fg(theme::blend(p.bg, p.muted, 0.15));
-            (style, style, style, hint)
-        }
-        (None, false) => {
-            let faint = Style::new().fg(theme::faint());
-            (faint, Style::new().fg(theme::muted()), accent, faint)
-        }
-    };
-    let marked = match press.code {
-        KeyCode::Char(letter) if press.modifiers.is_empty() => {
-            label.find(letter).map(|at| at..at + letter.len_utf8())
-        }
-        KeyCode::Esc => label.find("Esc").map(|at| at..at + 3),
-        _ => None,
+    if lit {
+        set_pointed_name(name, key);
     }
-    .unwrap_or(label.len()..label.len());
-    let mut hint = key_hint(press.code, label).to_string();
-    if !hint.is_empty() {
-        hint.insert(0, ' ');
-    }
-    let spans = vec![
-        Span::styled("[", brackets),
-        Span::styled(label[..marked.start].to_string(), style),
-        Span::styled(label[marked.clone()].to_string(), mark),
-        Span::styled(label[marked.end..].to_string(), style),
-        Span::styled(hint, hint_style),
-        Span::styled("]", brackets),
-    ];
-    // Over whatever is there, such as a long title.
-    frame.render_widget(Clear, area);
-    fill(frame, area, theme::surface());
-    frame.render_widget(Line::from(spans), area);
-    press_area(area, press);
-}
-
-/// `[×]`: a button of one glyph in its own colour, which fills all of it
-/// when it is `lit`.
-pub fn glyph_button(buf: &mut Buffer, area: Rect, glyph: &str, color: Color, lit: bool) {
-    let style = if lit {
-        Style::new().fg(theme::bg()).bg(color).bold()
-    } else {
-        Style::new().fg(color)
-    };
-    Span::styled(format!("[{glyph}]"), style).render(area, buf);
+    face(buf, area, label, Style::new().bold(), color, ground, lit);
 }
 
 /// The cells of an icon that can be clicked, and the blank ones beside it.
@@ -408,25 +350,41 @@ pub const ICON_WIDTH: u16 = 3;
 pub const ICON_GAP: u16 = 1;
 
 /// An icon in the middle of its 3 cells on `ground`, in its own colour, which
-/// fills them when it is `lit`. A Nerd Font icon is wider than its cell and
-/// reaches to the right, so the fill starts a quarter cell late to keep the
-/// icon in its middle. A thin bar in the blank cell before it goes with that.
+/// fills them when it is `lit`.
 pub fn icon(buf: &mut Buffer, area: Rect, icon: &str, color: Color, ground: Color, lit: bool) {
+    face(buf, area, icon, Style::new(), color, ground, lit);
+}
+
+/// What icons and buttons in words look like: `label` between two blank cells
+/// on `ground`, in `color` and `resting`, or on a fill of `color` when it is
+/// `lit`. A Nerd Font icon is wider than its cell and reaches to the right, so
+/// the fill starts a quarter cell late to keep the icon in its middle. A thin
+/// bar in the blank cell before it goes with that.
+fn face(
+    buf: &mut Buffer,
+    area: Rect,
+    label: &str,
+    resting: Style,
+    color: Color,
+    ground: Color,
+    lit: bool,
+) {
     let line = if lit {
         let bar = Span::styled("▕", Style::new().fg(color).bg(ground));
         bar.render(icon_bar(area), buf);
         let fill = Style::new().bg(color);
         Line::from(vec![
             Span::styled("▎", fill.fg(ground)),
-            Span::styled(format!("{icon} "), fill.fg(theme::bg()).bold()),
+            Span::styled(format!("{label} "), fill.fg(theme::bg()).bold()),
         ])
     } else {
-        Line::styled(format!(" {icon} "), Style::new().fg(color).bg(ground))
+        Line::styled(format!(" {label} "), resting.fg(color).bg(ground))
     };
     line.render(area, buf);
 }
 
-/// The blank cell right before an icon, which is not part of it.
+/// The blank cell right before an icon or a button in words, which is not part
+/// of it.
 pub fn icon_bar(area: Rect) -> Rect {
     Rect {
         x: area.x - ICON_GAP,
@@ -441,7 +399,7 @@ pub fn case_icon(buf: &mut Buffer, area: Rect, action: CaseAction, lit: bool) {
 }
 
 /// The ground of a line or a list entry under the pointer, and of selected
-/// text: a soft neutral grey. Buttons fill solid instead, see [`button_at`].
+/// text: a soft neutral grey. Buttons fill solid instead, see [`word_button`].
 pub fn hover() -> Color {
     let p = theme::p();
     theme::blend(p.surface, p.text, 0.16)
@@ -555,12 +513,33 @@ impl CaseAction {
 thread_local! {
     static PRESS_AREAS: RefCell<Vec<(Rect, Press)>> = const { RefCell::new(Vec::new()) };
     static POINTER: Cell<Option<Position>> = const { Cell::new(None) };
+    static POINTED_NAME: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
 /// Forget last frame's buttons: call before drawing, and again before a
 /// sheet so nothing under it can be pressed.
 pub fn clear_press_areas() {
     PRESS_AREAS.with(|areas| areas.borrow_mut().clear());
+    POINTED_NAME.take();
+}
+
+/// The button being drawn is under the pointer: the console, which is drawn
+/// last, shows `name` and `key` in the message's place.
+pub fn set_pointed_name(name: &str, key: &str) {
+    POINTED_NAME.set(Some((name.to_string(), key.to_string())));
+}
+
+/// `name · key` of the button under the pointer in this frame, in at most
+/// `room` cells. Where both don't fit it is the key alone: the name is on the
+/// button.
+pub fn pointed_name(room: usize) -> Option<String> {
+    let (name, key) = POINTED_NAME.with_borrow(Clone::clone)?;
+    if key.is_empty() {
+        return Some(truncate(&name, room));
+    }
+    let both = format!("{name} · {key}");
+    let shown = if both.width() <= room { both } else { key };
+    Some(truncate(&shown, room))
 }
 
 /// A click on `area` presses `key`.

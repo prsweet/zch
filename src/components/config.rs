@@ -137,6 +137,8 @@ enum Click {
     Step(usize, KeyCode),
     /// Ask about removing a flag.
     Remove(usize),
+    /// The blank cell before a button: a click there missed it.
+    Missed,
 }
 
 /// Fields in Tab order: language, compile flags, theme, compact, editor.
@@ -324,7 +326,7 @@ impl ConfigMenu {
 
     /// ```text
     /// ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-    ///    Config                   [close esc]
+    ///    Config                         close
     ///
     ///    language        ‹ C++ ›
     ///
@@ -504,12 +506,27 @@ impl ConfigMenu {
                         width: 3.min(row.width),
                         ..row
                     };
-                    ui::row(frame, row, line, Line::default());
-                    if !confirming {
-                        let lit = ui::hovered(cross);
-                        ui::glyph_button(frame.buffer_mut(), cross, "×", theme::error(), lit);
-                        self.clicks.push((cross, Click::Remove(index)));
+                    if confirming {
+                        ui::row(frame, row, line, Line::default());
+                        continue;
                     }
+                    // The flag ends before the button and its blank cell.
+                    let bar = ui::icon_bar(cross);
+                    let text = Rect {
+                        width: bar.x.saturating_sub(row.x),
+                        ..row
+                    };
+                    ui::row(frame, text, line, Line::default());
+                    ui::word_button(
+                        frame.buffer_mut(),
+                        cross,
+                        "×",
+                        theme::error(),
+                        theme::surface(),
+                        ("remove this flag", ""),
+                    );
+                    self.clicks.push((bar, Click::Missed));
+                    self.clicks.push((cross, Click::Remove(index)));
                 }
 
                 if needs_scrollbar {
@@ -557,7 +574,7 @@ impl ConfigMenu {
             );
             // Clear of the button that adds what is typed.
             let add = if typing && !self.draft.is_empty() {
-                9
+                ui::button_width("Add") + ui::BUTTON_GAP
             } else {
                 0
             };
@@ -582,7 +599,8 @@ impl ConfigMenu {
             });
             frame.render_widget(&self.draft, text_area);
             if typing && !self.draft.is_empty() {
-                ui::button(frame, inner(y), KeyCode::Enter, "Add", Some(tone));
+                let add = ui::button(frame, inner(y), "Enter", "Add", focus);
+                self.clicks.push((ui::icon_bar(add), Click::Missed));
             }
         }
         // A rejected draft says why right under it, where it cannot be
@@ -768,6 +786,7 @@ impl ConfigMenu {
         match click {
             // The question comes first.
             _ if self.confirming => {}
+            Click::Missed => {}
             Click::Field(field) => {
                 self.active_field = field;
                 self.error = None;
@@ -1834,7 +1853,7 @@ mod tests {
                 );
                 assert!(saw_swatch, "{} swatch dots missing", theme.label());
                 if field == 1 {
-                    assert!(saw_add, "{} [Add] button missing", theme.label());
+                    assert!(saw_add, "{} Add button missing", theme.label());
                 }
                 if field == 1 || field == EDITOR_FIELD {
                     assert!(

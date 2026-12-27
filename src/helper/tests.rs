@@ -670,7 +670,7 @@ fn submit_waits_for_confirmation() {
     assert!(screen.contains("Codeforces · E"), "{screen}");
     assert!(screen.contains("not run yet · 2 cases"), "{screen}");
     assert!(
-        screen.contains("[Cancel esc]  [Submit ⏎]"),
+        screen.contains(" Cancel    Submit "),
         "the buttons say how to answer:\n{screen}"
     );
 
@@ -1841,7 +1841,7 @@ fn the_list_opens_on_a_sheet_and_the_header_stays() {
     assert!(row_text(&terminal, input_row + 1).starts_with('▁'));
     let title = row_text(&terminal, 25);
     assert!(title.contains("problems · 2 items"), "{screen}");
-    assert!(title.trim_end().ends_with("[close esc]"), "{screen}");
+    assert!(title.trim_end().ends_with("  close"), "{screen}");
     let entries = row_text(&terminal, 27);
     let icon = crate::components::dir_terminal::file_icon;
     let folder = format!("{} round912/", icon(true, "").0);
@@ -1854,7 +1854,7 @@ fn the_list_opens_on_a_sheet_and_the_header_stays() {
     assert!(
         console
             .trim_end()
-            .ends_with(&format!("[Esc to close]  {}", icons::HELP)),
+            .ends_with(&format!(" Esc to close   {}", icons::HELP)),
         "{console}"
     );
 
@@ -1885,7 +1885,7 @@ fn the_list_opens_on_a_sheet_and_the_header_stays() {
         enter(&mut helper, "ls");
         terminal.draw(|f| helper.draw(f)).unwrap();
         if button {
-            click(&mut helper, &terminal, "[close esc]");
+            click(&mut helper, &terminal, " close ");
         } else {
             helper.handle_event(key(KeyCode::Esc));
         }
@@ -2343,7 +2343,7 @@ fn the_header_card_shows_and_copies_what_is_under_the_pointer() {
     let on_name = at(&helper, HeaderItem::Problem);
     let away = Position::new(30, 15);
     helper.handle_event(mouse(MouseEventKind::Moved, on_folder));
-    assert!(!draw(&mut helper).contains("[copy]"), "not while passing");
+    assert!(!draw(&mut helper).contains(" copy "), "not while passing");
     helper.handle_event(mouse(MouseEventKind::Moved, away));
     assert!(helper.header_card.is_none());
 
@@ -2356,7 +2356,7 @@ fn the_header_card_shows_and_copies_what_is_under_the_pointer() {
     );
     let screen = draw(&mut helper);
     assert!(screen.contains(path) && !screen.contains(name), "{screen}");
-    assert_eq!(screen.matches("[copy]").count(), 1, "{screen}");
+    assert_eq!(screen.matches(" copy ").count(), 1, "{screen}");
 
     // Straight on to the other one, which replaces it.
     helper.handle_event(mouse(MouseEventKind::Moved, on_name));
@@ -2889,7 +2889,7 @@ fn screens_render_at_the_floor_and_wide() {
             }
             let console = row_text(&terminal, height - 1);
             assert!(
-                console.contains(icons::HELP) || screen.contains("[close esc]"),
+                console.contains(icons::HELP) || screen.contains(" close "),
                 "{label} {width}x{height}: help, or the way out of it: {screen}"
             );
         }
@@ -3200,6 +3200,14 @@ fn console_icon(terminal: &Terminal<TestBackend>, icon: &str) -> Position {
     Position::new(after.x - 1, after.y)
 }
 
+/// A cell of the last button `label` in row `y`.
+fn button_in(terminal: &Terminal<TestBackend>, y: u16, label: &str) -> Position {
+    let row = row_text(terminal, y);
+    let at = row.rfind(&format!(" {label} "));
+    let at = at.unwrap_or_else(|| panic!("no {label}: {row}"));
+    Position::new(row[..at].chars().count() as u16 + 1, y)
+}
+
 /// Presses and releases the left button on the first `text` on screen.
 fn click(
     helper: &mut Helper,
@@ -3319,23 +3327,25 @@ fn every_sheet_can_be_answered_with_the_mouse() {
 
                 let title_row = row_text(&terminal, top);
                 let Some((cancel, action)) = buttons else {
-                    assert!(title_row.trim_end().ends_with("[close esc]"), "{title_row}");
-                    click(&mut helper, &terminal, "[close esc]");
+                    assert!(title_row.trim_end().ends_with("  close"), "{title_row}");
+                    click(&mut helper, &terminal, " close ");
                     assert!(helper.open_sheet().is_none(), "{title} closes");
                     continue;
                 };
                 assert_eq!(title_row.trim(), title);
                 let row = row_text(&terminal, height - 3);
-                let wanted = format!("[{cancel} esc]  [{action} ⏎]");
+                let wanted = format!(" {cancel}    {action}");
                 assert!(row.trim_end().ends_with(&wanted), "{row}");
 
-                click(&mut helper, &terminal, &format!("[{cancel} esc]"));
+                let at = button_in(&terminal, height - 3, cancel);
+                press_and_release(&mut helper, at, at);
                 assert!(helper.open_sheet().is_none(), "{title} is cancelled");
                 assert_eq!(helper.tc_list.testcases.len(), 3);
                 assert!(folder.exists());
 
                 let (mut helper, terminal) = open();
-                let sent = click(&mut helper, &terminal, &format!("[{action} ⏎]"));
+                let at = button_in(&terminal, height - 3, action);
+                let sent = press_and_release(&mut helper, at, at);
                 assert!(
                     helper.open_sheet().is_none() || title == "Quit?",
                     "{title} is answered"
@@ -3369,15 +3379,13 @@ fn a_press_that_slides_off_its_button_does_nothing() {
     helper.handle_event(key(KeyCode::Char('x')));
     assert!(matches!(helper.input_mode, InputMode::DeleteSelect));
     terminal.draw(|f| helper.draw(f)).unwrap();
-    click(&mut helper, &terminal, "[confirm ⏎]");
+    click(&mut helper, &terminal, " confirm ");
     assert!(matches!(helper.input_mode, InputMode::ConfirmDelete));
     terminal.draw(|f| helper.draw(f)).unwrap();
 
     let y = 27;
-    let row = row_text(&terminal, y);
-    let x = row[..row.find("[Delete ⏎]").unwrap()].chars().count() as u16;
     let left = MouseButton::Left;
-    let (on, off) = (Position::new(x, y), Position::new(5, 5));
+    let (on, off) = (button_in(&terminal, y, "Delete"), Position::new(5, 5));
     helper.handle_event(mouse(MouseEventKind::Down(left), on));
     helper.handle_event(mouse(MouseEventKind::Drag(left), off));
     helper.handle_event(mouse(MouseEventKind::Up(left), off));
@@ -3420,7 +3428,7 @@ fn the_config_works_with_the_mouse() {
 
             step(&mut helper, "add a flag");
             type_text(&mut helper, "-Wall");
-            let screen = step(&mut helper, "[Add ⏎]");
+            let screen = step(&mut helper, " Add ");
             assert!(screen.contains("-Wall"), "{screen}");
 
             // × asks; Cancel goes back to the list, not to picking a flag. The
@@ -3431,14 +3439,14 @@ fn the_config_works_with_the_mouse() {
             } else {
                 ("-Wall", "-O2")
             };
-            let screen = step(&mut helper, "[×]");
-            assert!(screen.contains("[Cancel esc]  [Remove ⏎]"), "{screen}");
-            assert!(!screen.contains("[close esc]"), "one way out: {screen}");
-            let screen = step(&mut helper, "[Cancel esc]");
+            let screen = step(&mut helper, " × ");
+            assert!(screen.contains(" Cancel    Remove "), "{screen}");
+            assert!(!screen.contains(" close "), "one way out: {screen}");
+            let screen = step(&mut helper, " Cancel ");
             assert!(listed(&screen, gone), "{screen}");
-            assert!(screen.contains("[close esc]"), "{screen}");
-            step(&mut helper, "[×]");
-            let screen = step(&mut helper, "[Remove ⏎]");
+            assert!(screen.contains(" close "), "{screen}");
+            step(&mut helper, " × ");
+            let screen = step(&mut helper, " Remove ");
             assert!(!listed(&screen, gone), "{screen}");
 
             // Each language has its own flags, so there and back.
@@ -3447,7 +3455,7 @@ fn the_config_works_with_the_mouse() {
             assert!(!listed(&screen, kept), "{screen}");
             let screen = step(&mut helper, "‹ ");
             assert!(screen.contains("‹ C++ ›"), "{screen}");
-            step(&mut helper, "[close esc]");
+            step(&mut helper, " close ");
             assert!(matches!(helper.input_mode, InputMode::Normal));
             let (saved, _) = fs_ops.load_config();
             assert_eq!(saved.extra_flags, [kept]);
@@ -3475,19 +3483,20 @@ fn the_footer_names_actions_and_the_help_names_keys() {
     assert!(!normal.contains('['), "{normal}");
 
     for (open, exit) in [('e', "Esc to save"), ('d', "Esc to close")] {
+        helper.handle_event(mouse(MouseEventKind::Moved, Position::new(0, 3)));
         helper.handle_event(key(KeyCode::Char(open)));
         terminal.draw(|f| helper.draw(f)).unwrap();
         let typing = row_text(&terminal, 29);
         assert!(
             typing
                 .trim_end()
-                .ends_with(&format!("[{exit}]  {}", icons::HELP)),
+                .ends_with(&format!(" {exit}   {}", icons::HELP)),
             "{typing}"
         );
-        assert_eq!(typing.matches('[').count(), 1, "{typing}");
+        assert!(!typing.contains('['), "{typing}");
         assert!(!typing.contains(icons::SUBMIT), "{typing}");
         assert!(row_text(&terminal, 28).contains("opening Codeforces E"));
-        click(&mut helper, &terminal, &format!("[{exit}]"));
+        click(&mut helper, &terminal, exit);
         assert!(matches!(helper.input_mode, InputMode::Normal));
     }
 
@@ -3525,7 +3534,7 @@ fn the_footer_names_actions_and_the_help_names_keys() {
         Terminal::new(TestBackend::new(crate::components::splash::MIN_WIDTH, 21)).unwrap();
     small.draw(|f| live.draw(f)).unwrap();
     let console = row_text(&small, 20);
-    let session = format!("[type ⏎]  [stop esc]  [restart]  {}", icons::HELP);
+    let session = format!(" type    stop    restart   {}", icons::HELP);
     assert!(console.trim_end().ends_with(&session), "{console}");
     assert!(!console.contains(icons::SUBMIT), "{console}");
     for mut helper in [start, helper, running, live] {
@@ -3753,7 +3762,7 @@ fn both_layouts_support_directory_console_and_output() {
                 .find(|y| row_text(&terminal, *y).trim_start().starts_with("Keys · "))
                 .unwrap_or_else(|| panic!("no help sheet:\n{help_screen}"));
             assert!(help_top > rule_y, "{help_screen}");
-            assert!(help_screen.contains("[close esc]"), "{help_screen}");
+            assert!(help_screen.contains(" close "), "{help_screen}");
             helper.show_help = false;
 
             // `rm -r` confirmation sheet also fits at the minimum, in place of the list.
@@ -3770,10 +3779,7 @@ fn both_layouts_support_directory_console_and_output() {
                 })
                 .unwrap_or_else(|| panic!("no remove sheet:\n{rm_screen}"));
             assert!(rm_top > rule_y, "{rm_screen}");
-            assert!(
-                rm_screen.contains("[Cancel esc]  [Remove ⏎]"),
-                "{rm_screen}"
-            );
+            assert!(rm_screen.contains(" Cancel    Remove "), "{rm_screen}");
             helper.handle_event(key(KeyCode::Esc));
             assert!(helper.dir_terminal.removal().is_none());
         }
@@ -4802,10 +4808,10 @@ fn the_action_row_sits_above_the_console() {
                 check(&mut helper, "running", &running);
                 helper.handle_event(key(KeyCode::Esc));
                 helper.handle_event(key(KeyCode::Char('e')));
-                check(&mut helper, "editing", &format!("[Esc to save]  {help}"));
+                check(&mut helper, "editing", &format!(" Esc to save   {help}"));
                 helper.handle_event(key(KeyCode::Esc));
                 helper.handle_event(key(KeyCode::Char('x')));
-                let deleting = format!("[confirm ⏎]  [cancel esc]  {help}");
+                let deleting = format!(" confirm    cancel   {help}");
                 check(&mut helper, "delete-select", &deleting);
                 helper.handle_event(key(KeyCode::Esc));
                 helper.tc_list.clear();
@@ -5030,15 +5036,16 @@ fn console_icons_say_their_name_and_press_their_key() {
             helper.handle_event(key(KeyCode::Char(open)));
             let console = draw!(helper);
             assert!(console.contains(icons::HELP), "{open}: {console}");
-            // Its bar has a cell of its own after words such as `[Esc to save]`.
+            // Its bar has a cell of its own after words such as `Esc to save`.
             let at = console_icon(&terminal, icons::HELP);
             helper.handle_event(mouse(MouseEventKind::Moved, at));
             let lit = draw!(helper);
             let help = format!("▕▎{} ", icons::HELP);
             assert!(lit.contains(&help), "{open}: {lit}");
             assert!(console.contains(&format!("  {} ", icons::HELP)));
-            let words = |row: &str| row.matches(']').count();
-            assert_eq!(words(&lit), words(&console), "{open}: {lit}");
+            for words in ["Esc to save", "Esc to close", "confirm    cancel"] {
+                assert_eq!(lit.contains(words), console.contains(words), "{lit}");
+            }
             for icon in [icons::RUN_ALL, icons::SUBMIT, icons::ADD] {
                 assert!(!console.contains(icon), "{open}: {console}");
             }
@@ -5048,8 +5055,91 @@ fn console_icons_say_their_name_and_press_their_key() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A button without a colour of its own is quiet at rest, and under the
-/// pointer all of it, brackets included, is dark on solid grey.
+/// A warning too long for the console at any width the tests use.
+const LONG_WARNING: &str =
+    "something went wrong that takes far more room than there is, however wide it may be here";
+
+/// The last button `label` in row `y`, checked at rest, under the pointer and
+/// after it left for `away`: its look, its `name` in the console, and the
+/// message, which is [`LONG_WARNING`]. Returns a cell of it.
+fn check_button(
+    helper: &mut Helper,
+    terminal: &mut Terminal<TestBackend>,
+    y: u16,
+    away: Position,
+    (label, name): (&str, &str),
+    (color, ground): (ratatui::style::Color, ratatui::style::Color),
+) -> Position {
+    use crate::components::ui;
+
+    helper.status.warn(LONG_WARNING);
+    let console_y = terminal.backend().buffer().area.height - 1;
+    let logged = helper.status.log().len();
+    let mut draw = |helper: &mut Helper, pointer: Position| {
+        helper.handle_event(mouse(MouseEventKind::Moved, pointer));
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        dump_screen(terminal);
+        terminal.clone()
+    };
+    let resting = draw(helper, away);
+    let message = find_from(&resting, "! so", console_y);
+    assert!(ui::reveal_at(message).is_some(), "{label}: it is cut");
+
+    let at = button_in(&resting, y, label);
+    let (start, end) = (at.x - 1, at.x + label.chars().count() as u16);
+    let cell = |drawn: &Terminal<TestBackend>, x: u16| drawn.backend().buffer()[(x, y)].clone();
+    let row = row_text(&resting, y);
+    assert!(!row.contains(['[', ']']), "{row}");
+    assert_eq!(cell(&resting, start - 1).symbol(), " ", "{row}");
+    for x in start..=end {
+        let cell = cell(&resting, x);
+        assert_eq!((cell.fg, cell.bg), (color, ground), "{label} {x}");
+        assert!(cell.modifier.contains(Modifier::BOLD), "{label} {x}");
+    }
+
+    for x in [start, (start + end) / 2, end] {
+        let lit = draw(helper, Position::new(x, y));
+        let console = row_text(&lit, console_y);
+        assert!(console.contains(&format!(" {name} ")), "{console}");
+        assert!(!console.contains("! so"), "{console}");
+        assert_eq!(ui::reveal_at(message), None, "{label}");
+        let bar = cell(&lit, start - 1);
+        assert_eq!((bar.symbol(), bar.fg, bar.bg), ("▕", color, ground));
+        let gap = cell(&lit, start);
+        assert_eq!((gap.symbol(), gap.fg, gap.bg), ("▎", ground, color));
+        for x in at.x..=end {
+            let cell = cell(&lit, x);
+            assert_eq!(cell.symbol(), cell_at(&resting, x, y), "{label} {x}");
+            assert_eq!((cell.fg, cell.bg), (theme::bg(), color), "{label} {x}");
+            assert!(cell.modifier.contains(Modifier::BOLD), "{label} {x}");
+        }
+        assert_eq!(cell(&lit, end + 1), cell(&resting, end + 1), "{label}");
+    }
+
+    // The cell of the bar does not light it.
+    for pointer in [Position::new(start - 1, y), away] {
+        let left = draw(helper, pointer);
+        for x in start - 1..=end + 1 {
+            assert_eq!(cell(&left, x), cell(&resting, x), "{label} {x}");
+        }
+        assert_eq!(
+            row_text(&left, console_y),
+            row_text(&resting, console_y),
+            "the message is back"
+        );
+    }
+    assert!(ui::reveal_at(message).is_some());
+    assert_eq!(helper.status.log().len(), logged);
+    assert_eq!(helper.status.text(), Some(LONG_WARNING));
+    at
+}
+
+fn cell_at(terminal: &Terminal<TestBackend>, x: u16, y: u16) -> &str {
+    terminal.backend().buffer()[(x, y)].symbol()
+}
+
+/// A button without a colour of its own is bold in a neutral one, between the
+/// labels and the text, and fills with it under the pointer.
 #[test]
 fn a_quiet_button_fills_solid_under_the_pointer() {
     use ratatui::style::Color;
@@ -5058,7 +5148,6 @@ fn a_quiet_button_fills_solid_under_the_pointer() {
     let fs_ops = FsOps::with_root(root.clone());
     let work = root.join("problems");
     std::fs::create_dir_all(&work).unwrap();
-    let away = Position::new(0, 3);
     let contrast = |a: Color, b: Color| {
         let rgb = |color| match color {
             Color::Rgb(r, g, b) => theme::Rgb(r, g, b),
@@ -5067,67 +5156,193 @@ fn a_quiet_button_fills_solid_under_the_pointer() {
         theme::contrast(rgb(a), rgb(b))
     };
 
-    for name in theme::ThemeName::ALL {
-        // The button, what opens it, and the letters of its key.
-        for (button, open, key_letters) in [
-            ("[Cancel esc]", KeyCode::Char('s'), 8..11),
-            ("[close esc]", KeyCode::Char('?'), 7..10),
-            ("[Esc to save]", KeyCode::Char('e'), 1..4),
+    for theme_name in theme::ThemeName::ALL {
+        for (label, name, open) in [
+            ("Cancel", "cancel · Esc", 's'),
+            ("close", "close · Esc", '?'),
+            ("Esc to save", "save · Esc", 'e'),
         ] {
             let mut helper = judged_helper(work.clone(), &fs_ops);
-            theme::set(name);
+            theme::set(theme_name);
             match open {
-                KeyCode::Char('?') => helper.show_help = true,
-                code => drop(helper.handle_event(key(code))),
+                '?' => helper.show_help = true,
+                open => drop(helper.handle_event(key(KeyCode::Char(open)))),
             }
-            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-            let mut cells = |helper: &mut Helper, pointer: Option<u16>| {
-                terminal.draw(|f| helper.draw(f)).unwrap();
-                let second = find(&terminal, button);
-                let start = second.x - 1;
-                let at = pointer.map_or(away, |x| Position::new(start + x, second.y));
-                helper.handle_event(mouse(MouseEventKind::Moved, at));
-                terminal.draw(|f| helper.draw(f)).unwrap();
-                assert_eq!(find(&terminal, button), second, "it stays put");
-                let buffer = terminal.backend().buffer();
-                // With the cell on each side.
-                let row = start - 1..=start + button.len() as u16;
-                row.map(|x| buffer[(x, second.y)].clone())
-                    .collect::<Vec<_>>()
+            let mut terminal = Terminal::new(TestBackend::new(73, 24)).unwrap();
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            let y = match open {
+                's' => 21,
+                'e' => 23,
+                _ => find(&terminal, "Keys · ").y,
             };
+            check_button(
+                &mut helper,
+                &mut terminal,
+                y,
+                Position::new(0, 3),
+                (label, name),
+                (theme::button(), theme::surface()),
+            );
+        }
 
-            let resting = cells(&mut helper, None);
-            let last = button.len();
-            for (x, cell) in resting[1..=last].iter().enumerate() {
-                let what = format!("{name:?} {button} cell {x}");
-                assert_eq!(cell.bg, theme::surface(), "{what}");
-                let marked = button.starts_with("[Esc") && key_letters.contains(&x);
-                let quiet = [theme::muted(), theme::faint()].contains(&cell.fg);
-                assert!(quiet || marked && cell.fg == theme::accent(), "{what}");
+        let quiet = theme::button();
+        assert!(contrast(quiet, theme::surface()) >= 4.5, "{theme_name:?}");
+        assert!(contrast(theme::bg(), quiet) >= 4.5, "{theme_name:?}");
+        let on_surface = |color| contrast(color, theme::surface());
+        assert!(on_surface(quiet) > on_surface(theme::muted()) * 1.15);
+        assert!(on_surface(theme::text()) > on_surface(quiet) * 1.15);
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Every button in words looks and lights up the same, has no key on it, and
+/// says it in the console instead.
+/// `ZCH_DUMP=1 cargo test every_button -- --nocapture` prints the screens.
+#[test]
+fn every_button_names_its_key_in_the_console() {
+    let root = temp_root("button_names");
+    let work = root.join("problems");
+    let work = work.as_path();
+    let (width, height) = (
+        crate::components::splash::MIN_WIDTH,
+        view::frame_layout(true).min_height(),
+    );
+    let (quiet, error, accent) = (theme::button(), theme::error(), theme::accent());
+    // The label, its colour, its name, what opens it, and what a click does.
+    type Case<'a> = (
+        &'a str,
+        ratatui::style::Color,
+        &'a str,
+        &'a [KeyCode],
+        fn(&Helper, Option<PassingCommand>) -> bool,
+    );
+    let (c, e, s, x) = (
+        &[KeyCode::Char('c')],
+        &[KeyCode::Char('e')],
+        &[KeyCode::Char('s')],
+        &[KeyCode::Char('x')],
+    );
+    let delete = &[KeyCode::Char('x'), KeyCode::Enter];
+    let normal = |helper: &Helper, _| {
+        helper.input_mode == InputMode::Normal && helper.tc_list.testcases.len() == 3
+    };
+    let cases: [Case; 13] = [
+        ("Cancel", quiet, "cancel · Esc", s, normal),
+        (
+            "Submit",
+            theme::purple(),
+            "submit · Enter",
+            s,
+            |_, sent| matches!(sent, Some(ToSubmitter(_))),
+        ),
+        ("Cancel", quiet, "cancel · Esc", delete, |helper, _| {
+            helper.input_mode == InputMode::DeleteSelect
+        }),
+        ("Delete", error, "delete · Enter", delete, |helper, _| {
+            helper.tc_list.testcases.len() == 2
+        }),
+        ("close", quiet, "close · Esc", c, normal),
+        ("close", quiet, "close · Esc", &[], |helper, _| {
+            !helper.show_help
+        }),
+        ("×", error, "remove this flag", c, |helper, _| {
+            let hints = helper.config_menu.key_hints();
+            helper.input_mode == InputMode::Config && hints.contains(&("Enter", "remove"))
+        }),
+        ("Esc to save", quiet, "save · Esc", e, normal),
+        ("confirm", error, "confirm · Enter", x, |helper, _| {
+            helper.input_mode == InputMode::ConfirmDelete
+        }),
+        ("cancel", quiet, "cancel · Esc", x, normal),
+        ("copy", accent, "copy", &[], |helper, _| {
+            helper.header_card.as_ref().unwrap().copied
+                && helper.status.text() == Some("copied the problem name")
+        }),
+        ("stop", error, "stop · Esc", &[], |helper, _| {
+            helper.session.as_ref().unwrap().stopping
+        }),
+        ("restart", accent, "restart · r", &[], |_, sent| {
+            matches!(sent, Some(ToRunner(_)))
+        }),
+    ];
+    for (label, color, name, open, done) in cases {
+        for (width, height) in [(73, 40), (width, height)] {
+            let small = height < 40;
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(work).unwrap();
+            let fs_ops = FsOps::with_root(root.clone());
+            assert!(fs_ops.save_config(&UserConfig {
+                extra_flags: vec![format!("-I/{}", "long/".repeat(30))],
+                compact: small,
+                ..Default::default()
+            }));
+            let mut helper = if ["stop", "restart"].contains(&label) {
+                let mut live = Helper::new(work.to_path_buf(), &fs_ops);
+                let mut problem = sample_problem();
+                problem.test_cases.clear();
+                live.new_problem(problem);
+                assert!(live.cmd_run().is_some());
+                live.handle_event(key(KeyCode::Esc));
+                live
+            } else {
+                judged_helper(work.to_path_buf(), &fs_ops)
+            };
+            for code in open {
+                helper.handle_event(key(*code));
             }
-
-            // On either bracket or in the middle: always the whole button.
-            for pointer in [0, last / 2, last - 1] {
-                let lit = cells(&mut helper, Some(pointer as u16));
-                assert_eq!(lit[0], resting[0], "nothing beside it changes");
-                assert_eq!(lit[last + 1], resting[last + 1]);
-                for (x, cell) in lit[1..=last].iter().enumerate() {
-                    let what = format!("{name:?} {button} cell {x}");
-                    assert_eq!(cell.symbol(), resting[x + 1].symbol(), "{what}");
-                    assert_eq!(cell.bg, theme::muted(), "{what}");
-                    assert!(cell.modifier.contains(Modifier::BOLD), "{what}");
-                    assert!(contrast(cell.fg, cell.bg) >= 4.5, "{what}");
-                    assert!(contrast(cell.bg, theme::surface()) >= 4.5, "{what}");
-                    // Only a key after the label is a little weaker.
-                    let hint = !button.starts_with("[Esc") && key_letters.contains(&x);
-                    if hint {
-                        assert_ne!(cell.fg, theme::bg(), "{what}");
-                    } else if cell.symbol() != " " {
-                        assert_eq!(cell.fg, theme::bg(), "{what}");
-                    }
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            let mut away = Position::new(0, 3);
+            let mut ground = theme::surface();
+            helper.show_help = open.is_empty() && label == "close";
+            if label == "copy" {
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                let items = &helper.header_text;
+                let on_name = items.iter().find(|(item, _)| *item == HeaderItem::Problem);
+                let on_name = on_name.unwrap().1.as_position();
+                helper.handle_event(mouse(MouseEventKind::Down(MouseButton::Left), on_name));
+                helper.handle_event(mouse(MouseEventKind::Up(MouseButton::Left), on_name));
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                // On the card, which stays open there.
+                let card = helper.header_card.as_ref().unwrap().area;
+                away = Position::new(card.x + 1, card.y + 1);
+                ground = theme::card();
+            }
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            let y = match label {
+                "Cancel" | "Submit" | "Delete" => height - 3,
+                "close" if helper.show_help => find(&terminal, "Keys · ").y,
+                "close" => find(&terminal, "Config").y,
+                "×" => find(&terminal, " × ").y,
+                "copy" => away.y,
+                _ => height - 1,
+            };
+            // Where the words leave too little room, the key alone is shown.
+            let name = match label {
+                "confirm" | "cancel" | "stop" | "restart" if small => {
+                    name.rsplit(' ').next().unwrap()
                 }
+                _ => name,
+            };
+            let at = check_button(
+                &mut helper,
+                &mut terminal,
+                y,
+                away,
+                (label, name),
+                (color, ground),
+            );
+            // The cell before it is no way to press it.
+            let mode = helper.input_mode;
+            if label != "copy" {
+                let bar = Position::new(at.x - 2, y);
+                press_and_release(&mut helper, bar, bar);
+                assert_eq!(helper.input_mode, mode, "{label}");
+                let hints = helper.config_menu.key_hints();
+                assert!(!hints.contains(&("Enter", "remove")), "{label}");
             }
-            assert_eq!(cells(&mut helper, None), resting, "after it left");
+            let sent = press_and_release(&mut helper, at, at);
+            assert!(done(&helper, sent), "{label} {width}x{height}");
         }
     }
 

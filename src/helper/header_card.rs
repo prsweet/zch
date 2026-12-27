@@ -22,7 +22,7 @@ const CLOSE_AFTER: Duration = Duration::from_secs(6);
 const PAD: u16 = 2;
 /// Between the text and the button.
 const GAP: u16 = 3;
-const COPY: &str = "[copy]";
+const COPY: &str = "copy";
 const COPIED: &str = "copied";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +35,6 @@ pub(super) struct HeaderCard {
     pub(super) item: HeaderItem,
     pub(super) opens_at: Instant,
     pub(super) moved_at: Instant,
-    pub(super) pointer: Position,
     pub(super) copied: bool,
     /// Where it was drawn last frame.
     pub(super) area: Rect,
@@ -133,7 +132,6 @@ impl Helper {
         match (mouse.kind, item) {
             (MouseEventKind::Moved, Some(item)) if crossing => {
                 if let Some(card) = &mut self.header_card {
-                    card.pointer = position;
                     card.moved_at = now;
                     let at = match card.pending {
                         Some((queued, opens_at)) if queued == item => opens_at,
@@ -145,16 +143,15 @@ impl Helper {
             }
             (MouseEventKind::Moved, Some(item)) => {
                 // From one to the other there is nothing more to wait for.
-                self.show_header_card(item, position, if open { now } else { now + OPEN_AFTER });
+                self.show_header_card(item, if open { now } else { now + OPEN_AFTER });
                 false
             }
             (MouseEventKind::Down(MouseButton::Left), Some(item)) => {
-                self.show_header_card(item, position, now);
+                self.show_header_card(item, now);
                 false
             }
             (MouseEventKind::Moved, None) if on_card => {
                 if let Some(card) = &mut self.header_card {
-                    card.pointer = position;
                     card.moved_at = now;
                     card.pending = None;
                 }
@@ -174,11 +171,10 @@ impl Helper {
     }
 
     /// Points the card at `item`, keeping the one that is there already.
-    fn show_header_card(&mut self, item: HeaderItem, pointer: Position, opens_at: Instant) {
+    fn show_header_card(&mut self, item: HeaderItem, opens_at: Instant) {
         let now = Instant::now();
         match &mut self.header_card {
             Some(card) if card.item == item => {
-                card.pointer = pointer;
                 card.moved_at = now;
                 card.opens_at = card.opens_at.min(opens_at);
                 card.pending = None;
@@ -188,7 +184,6 @@ impl Helper {
                     item,
                     opens_at,
                     moved_at: now,
-                    pointer,
                     copied: false,
                     area: Rect::default(),
                     pending: None,
@@ -235,15 +230,10 @@ impl Helper {
         if let Some((next, at)) = self.header_card.as_ref().and_then(|card| card.pending)
             && now >= at
         {
-            let pointer = self
-                .header_card
-                .as_ref()
-                .map_or(Position::default(), |card| card.pointer);
             self.header_card = Some(HeaderCard {
                 item: next,
                 opens_at: now,
                 moved_at: now,
-                pointer,
                 copied: false,
                 area: Rect::default(),
                 pending: None,
@@ -274,7 +264,7 @@ impl Helper {
         };
 
         let screen = frame.area();
-        let button = COPY.width() as u16;
+        let button = ui::button_width(COPY);
         let around = PAD * 2 + GAP + button;
         let room = screen.width.saturating_sub(around).max(1);
         let lines = ui::wrap_cells(&text, room as usize);
@@ -328,22 +318,24 @@ impl Helper {
                 row,
             );
             if index == 0 {
-                let (label, style) = if card.copied {
-                    (COPIED, Style::new().fg(Tone::Success.color()).bold())
-                } else if area.contains(card.pointer) {
-                    let lit = Style::new().fg(theme::card()).bg(theme::accent());
-                    (COPY, lit.bold())
-                } else {
-                    (COPY, Style::new().fg(theme::accent()).bold())
+                let place = Rect {
+                    x: row.right().saturating_sub(button),
+                    width: button.min(row.width),
+                    ..row
                 };
-                frame.render_widget(
-                    Span::styled(label, style),
-                    Rect {
-                        x: row.right().saturating_sub(button),
-                        width: button.min(row.width),
-                        ..row
-                    },
-                );
+                if card.copied {
+                    let done = Style::new().fg(Tone::Success.color()).bold();
+                    frame.render_widget(Span::styled(COPIED, done), place);
+                } else {
+                    ui::word_button(
+                        frame.buffer_mut(),
+                        place,
+                        COPY,
+                        theme::accent(),
+                        theme::card(),
+                        (COPY, ""),
+                    );
+                }
             }
         }
         if let Some(card) = &mut self.header_card {

@@ -267,6 +267,11 @@ pub fn text() -> Color {
 pub fn muted() -> Color {
     paint(p().muted)
 }
+/// Buttons without a colour of their own: halfway from the labels to the
+/// text, so that they are not taken for either.
+pub fn button() -> Color {
+    blend(p().muted, p().text, 0.5)
+}
 pub fn faint() -> Color {
     paint(p().faint)
 }
