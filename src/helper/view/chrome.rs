@@ -28,7 +28,6 @@ const DELETE_KEYS: Keys = &[("Enter", "confirm"), ("Esc", "cancel")];
 const GENERAL_KEYS: Keys = &[
     ("d", "directory"),
     ("c", "config"),
-    ("m", "messages"),
     ("n", "what's new"),
     ("q", "quit"),
 ];
@@ -111,7 +110,7 @@ impl Helper {
         self.text_regions.push(path_row);
     }
 
-    /// Full layout's top row: `zch  v3.2.0` on the left, the loaded problem
+    /// Full layout's top row: `zch  v3.5.0` on the left, the loaded problem
     /// on the right. The folder path has its own row below, so the two never
     /// compete for width.
     fn draw_full_app_bar(&mut self, frame: &mut Frame, row: Rect, now: Instant) {
@@ -545,9 +544,6 @@ impl Helper {
         if self.show_changelog {
             return ("WHAT'S NEW".to_string(), p.accent);
         }
-        if self.show_log {
-            return ("MESSAGES".to_string(), p.accent);
-        }
         let position = || {
             format!(
                 "{}/{}",
@@ -645,9 +641,6 @@ impl Helper {
         }
         if self.show_changelog {
             return vec![("↑↓", "scroll"), ("PgUp/PgDn", "page"), ("Esc", "close")];
-        }
-        if self.show_log {
-            return vec![("Esc", "close")];
         }
         match self.input_mode {
             InputMode::Normal => {

@@ -1,4 +1,4 @@
-//! Sheets: help, the directory list, the message log, submit, delete, revert, quit and the pane viewer.
+//! Sheets: help, the directory list, submit, delete, revert, quit and the pane viewer.
 
 use super::*;
 use crate::components::{
@@ -52,77 +52,6 @@ impl Helper {
             }
         }
         frame.render_widget(Paragraph::new(lines), body);
-        body
-    }
-
-    pub(in crate::helper) fn draw_log(
-        &self,
-        frame: &mut Frame,
-        area: Rect,
-        opened: f32,
-        now: Instant,
-    ) -> Rect {
-        let count = self.status.log().len();
-        let body = ui::sheet(
-            frame,
-            area,
-            "Messages",
-            theme::p().accent,
-            "close",
-            count.max(1) as u16,
-            opened,
-        );
-        if count == 0 {
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    "nothing yet — messages from this session collect here",
-                    Style::new().fg(theme::faint()),
-                )),
-                body,
-            );
-            return body;
-        }
-        let visible = body.height as usize;
-        for (row, notice) in self
-            .status
-            .log()
-            .rev()
-            .take(visible)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .enumerate()
-        {
-            let age = format!(
-                "{} ago",
-                format_elapsed(now.saturating_duration_since(notice.at))
-            );
-            let room = (body.width as usize).saturating_sub(age.len() + 4);
-            let glyph = match notice.tone {
-                Tone::Progress => "·",
-                tone => tone.glyph(self.motion.epoch, now),
-            };
-            let line = Rect {
-                y: body.y + row as u16,
-                height: 1,
-                ..body
-            };
-            ui::row(
-                frame,
-                line,
-                Line::from(vec![
-                    Span::styled(
-                        format!("{glyph} "),
-                        Style::new().fg(notice.tone.color()).bold(),
-                    ),
-                    Span::styled(
-                        ui::truncate_revealing(&notice.text, room, line, "Message"),
-                        Style::new().fg(theme::text()),
-                    ),
-                ]),
-                Line::from(Span::styled(age, Style::new().fg(theme::faint()))),
-            );
-        }
         body
     }
 

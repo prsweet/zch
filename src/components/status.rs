@@ -12,12 +12,8 @@
 //! Three lanes decide what shows: an error or warning stays until the next
 //! result replaces it (or Esc dismisses it), a result stays until the next
 //! action, and live progress shows only while nothing more important does.
-//! Every notice is also kept in a short log (`m` shows it).
 
-use std::{
-    collections::VecDeque,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use ratatui::{
     style::{Color, Style},
@@ -25,8 +21,6 @@ use ratatui::{
 };
 
 use super::{motion, theme, ui};
-
-const LOG_LIMIT: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -73,7 +67,7 @@ impl Tone {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Notice {
     pub tone: Tone,
     pub text: String,
@@ -109,7 +103,6 @@ pub struct Status {
     live: Option<Notice>,
     result: Option<Notice>,
     alert: Option<Notice>,
-    log: VecDeque<Notice>,
 }
 
 impl Status {
@@ -149,7 +142,6 @@ impl Status {
     }
 
     fn set_result(&mut self, notice: Notice) {
-        self.record(&notice);
         // A new result answers whatever went wrong before it.
         self.alert = None;
         self.result = Some(notice);
@@ -163,15 +155,7 @@ impl Status {
         {
             return;
         }
-        self.record(&notice);
         self.alert = Some(notice);
-    }
-
-    fn record(&mut self, notice: &Notice) {
-        self.log.push_back(notice.clone());
-        while self.log.len() > LOG_LIMIT {
-            self.log.pop_front();
-        }
     }
 
     pub fn clear_progress(&mut self) {
@@ -216,10 +200,6 @@ impl Status {
     #[cfg(test)]
     pub fn tone(&self) -> Option<Tone> {
         self.current().map(|notice| notice.tone)
-    }
-
-    pub fn log(&self) -> impl DoubleEndedIterator<Item = &Notice> + ExactSizeIterator {
-        self.log.iter()
     }
 
     /// Whether a notice is mid-transition and needs another frame.
@@ -359,17 +339,6 @@ mod tests {
         let mut status = Status::default();
         status.error("first line\n  second line.\n");
         assert_eq!(status.text(), Some("first line · second line"));
-    }
-
-    #[test]
-    fn every_notice_is_logged() {
-        let mut status = Status::default();
-        status.success("a");
-        status.error("b");
-        status.error("b");
-        status.info("c");
-        let texts: Vec<_> = status.log().map(|n| n.text.as_str()).collect();
-        assert_eq!(texts, ["a", "b", "c"]);
     }
 
     #[test]

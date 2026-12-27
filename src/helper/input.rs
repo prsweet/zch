@@ -67,8 +67,8 @@ impl Helper {
         {
             return None;
         }
-        // Help sits on top of everything (the message log included) and
-        // closes back to whatever was open under it.
+        // Help sits on top of everything and closes back to whatever was open
+        // under it.
         if let Event::Key(key) = &event {
             if self.show_help {
                 if is_help_key(key) || matches!(key.code, KeyCode::Esc | KeyCode::Char('q')) {
@@ -81,21 +81,13 @@ impl Helper {
                 return None;
             }
         }
-        // The viewer opens over any sheet, the message log included.
+        // The viewer opens over any sheet.
         if self.pane_dialog.is_some() {
             self.handle_pane_dialog_event(event);
             return None;
         }
         if self.show_changelog {
             self.handle_changelog_event(&event);
-            return None;
-        }
-        if self.show_log {
-            if let Event::Key(key) = &event
-                && matches!(key.code, KeyCode::Char('m' | 'q') | KeyCode::Esc)
-            {
-                self.show_log = false;
-            }
             return None;
         }
         match event {
@@ -166,7 +158,6 @@ impl Helper {
                         self.config_menu = ConfigMenu::new(&config);
                         self.input_mode = InputMode::Config;
                     }
-                    KeyCode::Char('m') => self.show_log = true,
                     KeyCode::Char('n') => self.open_changelog(),
                     _ => {}
                 },

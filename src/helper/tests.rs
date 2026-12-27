@@ -2402,7 +2402,7 @@ fn the_header_card_shows_and_copies_what_is_under_the_pointer() {
     helper.handle_event(mouse(MouseEventKind::Up(MouseButton::Left), on_name));
     assert_eq!(draw(&mut helper).matches("Long_").count() / 25, 1);
     assert!(helper.header_card.as_ref().unwrap().area.height > 4);
-    helper.handle_event(key(KeyCode::Char('m')));
+    helper.handle_event(key(KeyCode::Char('n')));
     assert!(helper.header_card.is_none());
     draw(&mut helper);
     helper.handle_event(mouse(MouseEventKind::Moved, on_name));
@@ -3242,9 +3242,8 @@ fn every_sheet_can_be_answered_with_the_mouse() {
     let enter = KeyCode::Enter;
     // What opens it, and the buttons it asks with.
     type Sheet<'a> = (&'a str, &'a [KeyCode], Option<(&'a str, &'a str)>);
-    let sheets: [Sheet; 9] = [
+    let sheets: [Sheet; 8] = [
         ("Config", &[KeyCode::Char('c')], None),
-        ("Messages", &[KeyCode::Char('m')], None),
         ("What's new", &[KeyCode::Char('n')], None),
         ("Keys · normal", &[], None),
         (
@@ -3364,6 +3363,27 @@ fn every_sheet_can_be_answered_with_the_mouse() {
                 }
             }
         }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The message history that `m` opened is gone.
+#[test]
+fn m_does_nothing() {
+    let root = temp_root("m_does_nothing");
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    let fs_ops = FsOps::with_root(root.clone());
+    let start = Helper::new(work.clone(), &fs_ops);
+    for mut helper in [start, judged_helper(work, &fs_ops)] {
+        helper.input_mode = InputMode::Normal;
+        helper.status.info("saved");
+        assert!(helper.handle_event(key(KeyCode::Char('m'))).is_none());
+        assert!(helper.open_sheet().is_none());
+        assert_eq!(helper.input_mode, InputMode::Normal);
+        assert_eq!(helper.status.text(), Some("saved"));
+        assert!(helper.mode_keys().iter().all(|(key, _)| *key != "m"));
     }
 
     let _ = std::fs::remove_dir_all(&root);
@@ -3521,7 +3541,7 @@ fn the_footer_names_actions_and_the_help_names_keys() {
     assert!(matches!(helper.input_mode, InputMode::ConfirmRevert));
 
     // What has no icon is in the help of Normal mode, whatever goes on.
-    let general = ["directory", "config", "messages", "what's new", "quit"];
+    let general = ["directory", "config", "what's new", "quit"];
     let start = Helper::new(root.join("problems"), &FsOps::with_root(root.clone()));
     helper.input_mode = InputMode::Normal;
     let mut running = judged_helper(root.join("problems"), &FsOps::with_root(root.clone()));
@@ -5070,7 +5090,6 @@ fn console_icons_say_their_name_and_press_their_key() {
                 let on_message = Position::new(12, console_y);
                 assert!(ui::reveal_at(on_message).is_some(), "it is cut");
 
-                let logged = helper.status.log().len();
                 let pointer = Position::new(at.x - 1 + cell, at.y);
                 helper.handle_event(mouse(MouseEventKind::Moved, pointer));
                 let lit = draw!(helper);
@@ -5119,7 +5138,6 @@ fn console_icons_say_their_name_and_press_their_key() {
                 assert_eq!((helper.input_mode, helper.running), (mode, running));
                 assert!(!helper.show_help);
                 assert_eq!(draw!(helper), resting);
-                assert_eq!(helper.status.log().len(), logged);
                 assert_eq!(helper.status.text(), Some(warning));
 
                 let sent = press_and_release(&mut helper, pointer, pointer);
@@ -5142,7 +5160,7 @@ fn console_icons_say_their_name_and_press_their_key() {
         draw!(helper);
         assert_eq!(console_icon(&terminal, icons::STOP), run);
         assert_eq!(ui::press_at(submit), None, "during a run");
-        for open in ['e', 'd', 'x', 'c', 'm', 'n', 's'] {
+        for open in ['e', 'd', 'x', 'c', 'n', 's'] {
             let mut helper = new();
             helper.handle_event(key(KeyCode::Char(open)));
             let console = draw!(helper);
@@ -5185,7 +5203,6 @@ fn check_button(
 
     helper.status.warn(LONG_WARNING);
     let console_y = terminal.backend().buffer().area.height - 1;
-    let logged = helper.status.log().len();
     let mut draw = |helper: &mut Helper, pointer: Position| {
         helper.handle_event(mouse(MouseEventKind::Moved, pointer));
         terminal.draw(|f| helper.draw(f)).unwrap();
@@ -5240,7 +5257,6 @@ fn check_button(
         );
     }
     assert!(ui::reveal_at(message).is_some());
-    assert_eq!(helper.status.log().len(), logged);
     assert_eq!(helper.status.text(), Some(LONG_WARNING));
     at
 }

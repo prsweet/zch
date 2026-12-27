@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.5.0
 
 - Each folder keeps its own cases. Files with the same name in different folders no longer share cases or a URL, so a submission cannot go to the wrong problem.
 - Importing a problem again keeps the cases you added or edited. `o` goes back to the original samples, after asking.
@@ -16,6 +16,7 @@
 - Submitting follows only the tab zch opened, and reports errors and CAPTCHAs. It stops after about 40 seconds if no submission appears.
 - Source code with non-English characters reaches Codeforces unchanged. Only links to codeforces.com are submitted.
 - `zch send` for the file that is already open keeps unsaved edits and verdicts.
+- The message history (`m`) is gone; the bottom row still shows the latest message.
 
 ## 3.2.0
 

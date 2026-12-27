@@ -3,7 +3,7 @@
 //! Full layout (default); R, E and D stand for the run, edit and delete icons,
 //! P, S, A and H for run all, submit, add and help:
 //! ```text
-//!   zch  v3.2.0                                      ● E_Prime_Destruction    ┐ header
+//!   zch  v3.5.0                                      ● E_Prime_Destruction    ┐ header
 //!                                                                             │ (surface)
 //!   ~ › cp › round912                                                         ┘
 //! ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────  progress
@@ -49,7 +49,7 @@
 //! |-----------|-------------------------------------------------------|
 //! | `chrome`  | header, progress rule, footer line, submissions, console |
 //! | `session` | the interactive transcript                            |
-//! | `sheets`  | help, messages, the directory list, the pane viewer…  |
+//! | `sheets`  | help, the directory list, the pane viewer…            |
 //! | `motion`  | transition state shared by all of them                |
 
 use std::time::{Duration, Instant};
@@ -249,8 +249,6 @@ impl Helper {
             Some(Sheet::Pane)
         } else if self.show_changelog {
             Some(Sheet::Changelog)
-        } else if self.show_log {
-            Some(Sheet::Log)
         } else {
             match self.input_mode {
                 InputMode::Config => Some(Sheet::Config),
@@ -344,7 +342,6 @@ impl Helper {
             Some(Sheet::Pane) => self.draw_pane_dialog(frame, stage, opened),
             Some(Sheet::Help) => self.draw_help(frame, stage, opened),
             Some(Sheet::Changelog) => self.draw_changelog(frame, stage, opened),
-            Some(Sheet::Log) => self.draw_log(frame, stage, opened, now),
             Some(Sheet::Config) => {
                 self.config_menu.draw(frame, stage, opened);
                 Rect::default()
