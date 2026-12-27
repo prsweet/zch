@@ -4835,6 +4835,63 @@ fn the_action_row_sits_above_the_console() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The fill of submit's box runs on as the background of the cell after it,
+/// whose right half is covered again. That cell is blank otherwise, or holds
+/// the bar of add.
+#[test]
+fn the_submit_box_is_wider_without_a_seam() {
+    use crate::components::ui;
+
+    let root = temp_root("submit_box");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    let mut helper = judged_helper(work, &fs_ops);
+    let mut terminal = Terminal::new(TestBackend::new(73, 24)).unwrap();
+    let away = Position::new(0, 3);
+    // Draws with the pointer there and returns the cell at `x` of the console.
+    let mut cell = |pointer: Position, x: u16| {
+        helper.handle_event(mouse(MouseEventKind::Moved, pointer));
+        terminal.draw(|f| helper.draw(f)).unwrap();
+        let drawn = &terminal.backend().buffer()[(x, 23)];
+        (drawn.symbol().to_string(), drawn.fg, drawn.bg)
+    };
+    let mut icon_at = |icon: &str| {
+        let x = (0..73).find(|&x| cell(away, x).0 == icon);
+        Position::new(x.expect("the icon is shown"), 23)
+    };
+    let (run_all, submit) = (icon_at(icons::RUN_ALL), icon_at(icons::SUBMIT));
+    let (add, help) = (icon_at(icons::ADD), icon_at(icons::HELP));
+    let (ground, purple) = (theme::surface(), theme::purple());
+    let after = submit.x + 2;
+    assert_eq!(after, add.x - 2, "the cell is shared with the bar of add");
+
+    let resting = cell(away, after);
+    assert_eq!((resting.0.as_str(), resting.2), (" ", ground));
+    for x in submit.x - 1..=submit.x + 1 {
+        let on = Position::new(x, submit.y);
+        assert_eq!(cell(on, after), ("▐".to_string(), ground, purple));
+        // The background is the same up to there.
+        assert_eq!(cell(on, submit.x + 1).2, purple);
+        assert_eq!(cell(away, after), resting, "the pointer left");
+    }
+
+    let bar = ("▕".to_string(), theme::accent(), ground);
+    assert_eq!(cell(add, after), bar);
+
+    // The cell itself is not part of the icon.
+    let on_cell = Position::new(after, submit.y);
+    assert_eq!(cell(on_cell, after), resting);
+    assert_eq!(ui::press_at(on_cell), None);
+
+    for icon in [run_all, help] {
+        let beside = cell(icon, icon.x + 2);
+        assert_eq!((beside.0.as_str(), beside.2), (" ", ground));
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Each icon of the console lights up under the pointer, says its name in
 /// the message's place without touching the message, and presses its key.
 #[test]
@@ -4911,8 +4968,8 @@ fn console_icons_say_their_name_and_press_their_key() {
                 // Only the box of the wide paper plane goes on after its cells.
                 let after = &buffer[(at.x + 2, at.y)];
                 if icon == icons::SUBMIT {
-                    assert_eq!(after.symbol(), "▍");
-                    assert_eq!((after.fg, after.bg), (colour, theme::surface()));
+                    assert_eq!(after.symbol(), "▐");
+                    assert_eq!((after.fg, after.bg), (theme::surface(), colour));
                 } else {
                     assert_eq!(after.symbol(), " ");
                 }
@@ -4925,7 +4982,8 @@ fn console_icons_say_their_name_and_press_their_key() {
                 assert!(buffer[at].modifier.contains(Modifier::BOLD));
                 for x in at.x - 2..=at.x + 2 {
                     let on = x.abs_diff(at.x) <= 1;
-                    assert_eq!(buffer[(x, at.y)].bg == colour, on, "{x}");
+                    let filled = on || (icon == icons::SUBMIT && x == at.x + 2);
+                    assert_eq!(buffer[(x, at.y)].bg == colour, filled, "{x}");
                     assert_eq!(ui::press_at(Position::new(x, at.y)).is_some(), on, "{x}");
                 }
 
