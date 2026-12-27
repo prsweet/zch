@@ -12,7 +12,7 @@ impl Helper {
     pub(in crate::helper) fn draw_help(&self, frame: &mut Frame, area: Rect, opened: f32) -> Rect {
         let (mode, _) = self.mode_name();
         let mut keys = self.mode_keys();
-        // Its key is on no button, so it is written here.
+        // No mode has this one among its own.
         keys.push((super::chrome::HELP_KEY, "this help"));
         let key_width = keys
             .iter()
@@ -453,7 +453,7 @@ impl Helper {
 
         // The count and the end of the path stay clear of the button.
         let count = format!(" · {}", list.count());
-        let button = ui::button_width(KeyCode::Esc, "close") as usize + 2;
+        let button = ui::button_width("close") as usize + 2;
         let title_room = (width as usize).saturating_sub(count.width() + button);
         let title = format!("{}{count}", ui::truncate_start(&list.folder, title_room));
         let body = ui::sheet(frame, area, &title, tone, "close", grid.rows as u16, opened);

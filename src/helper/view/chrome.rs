@@ -13,6 +13,9 @@ const SEGMENT_END: &str = "\u{e0b0}";
 /// Keys and what they do, as buttons and the help name them.
 type Keys = &'static [(&'static str, &'static str)];
 
+/// A button in words in the console: its key, its label and its colour.
+type Word = (&'static str, &'static str, Color);
+
 // What the console has an icon or a button for. The help lists it first.
 const CASE_KEYS: Keys = &[("r", "run all"), ("s", "submit"), ("a", "add")];
 /// Without cases the program runs live.
@@ -436,7 +439,8 @@ impl Helper {
 
     /// The console: a segment in the mode's colour, the latest message, and
     /// on the right the icons, with the buttons in words before them. While
-    /// the pointer is on an icon, its name is in the message's place.
+    /// the pointer is on one of them, or on a button anywhere else, its name
+    /// is in the message's place.
     pub(in crate::helper) fn draw_console(&mut self, frame: &mut Frame, row: Rect, now: Instant) {
         ui::fill(frame, row, theme::surface());
         let (mode, mode_rgb) = self.mode_badge();
@@ -465,28 +469,27 @@ impl Helper {
         };
         let room = (icons_area.x - row.x).saturating_sub(prefix as u16);
         let words = self.console_words();
-        let words = fit_keys(&words, room as usize);
-        let words_width = keys_width(words) as u16;
+        let words = fit_words(&words, room as usize);
+        let words_width = words_width(words) as u16;
         let words_area = Rect {
             x: icons_area.x - words_width,
             width: words_width,
             ..row
         };
-        draw_keys(frame, words_area, words);
-        let name = draw_icons(frame, icons_area, &icons);
+        draw_words(frame, words_area, words);
+        draw_icons(frame, icons_area, &icons);
 
-        // The message has whatever they leave.
+        // The message has whatever they leave, but for the blank cell before
+        // the first of them.
         let message_room = room.saturating_sub(words_width + 1) as usize;
         let left_area = Rect {
             width: prefix as u16 + message_room as u16,
             ..row
         };
         // A selection that is being dragged goes on over the message.
-        if let Some(name) = name.filter(|_| self.text_selection.is_none()) {
-            left.push(Span::styled(
-                ui::truncate(&name, message_room),
-                Style::new().fg(theme::muted()),
-            ));
+        if let Some(name) = ui::pointed_name(message_room).filter(|_| self.text_selection.is_none())
+        {
+            left.push(Span::styled(name, Style::new().fg(theme::muted())));
             frame.render_widget(Line::from(left), left_area);
             return;
         }
@@ -593,18 +596,26 @@ impl Helper {
 
     /// What has no icon: the way out of a mode where letters are text, and
     /// the buttons of deleting and of a live session.
-    fn console_words(&self) -> Vec<(&'static str, &'static str)> {
+    fn console_words(&self) -> Vec<Word> {
+        let quiet = theme::button();
         if let Some(exit) = self.typing_exit() {
-            return vec![("Esc", exit)];
+            return vec![("Esc", exit, quiet)];
         }
         if self.open_sheet().is_some() {
             return Vec::new();
         }
-        match self.input_mode {
-            InputMode::DeleteSelect => DELETE_KEYS.to_vec(),
-            InputMode::Normal if self.session_waits() => SESSION_KEYS.to_vec(),
-            _ => Vec::new(),
-        }
+        let (keys, colors): (Keys, &[Color]) = match self.input_mode {
+            InputMode::DeleteSelect => (DELETE_KEYS, &[theme::error(), quiet]),
+            InputMode::Normal if self.session_waits() => (
+                SESSION_KEYS,
+                &[theme::accent(), theme::error(), theme::accent()],
+            ),
+            _ => return Vec::new(),
+        };
+        keys.iter()
+            .zip(colors)
+            .map(|(&(key, label), &color)| (key, label, color))
+            .collect()
     }
 
     /// How to leave a mode where letters are text.
@@ -690,46 +701,39 @@ impl Helper {
     }
 }
 
-fn button_width(key: &str, label: &str) -> u16 {
-    ui::hinted_key(key).map_or(0, |key| ui::button_width(key.code, label))
-}
-
-/// The cells `pairs` take as a row of buttons.
-fn keys_width(pairs: &[(&str, &str)]) -> usize {
-    let buttons = pairs.iter().map(|(key, label)| button_width(key, label));
-    let gaps = pairs.len().saturating_sub(1) * ui::BUTTON_GAP as usize;
+/// The cells `words` take as a row of buttons.
+fn words_width(words: &[Word]) -> usize {
+    let buttons = words.iter().map(|(_, label, _)| ui::button_width(label));
+    let gaps = words.len().saturating_sub(1) * ui::BUTTON_GAP as usize;
     buttons.map(usize::from).sum::<usize>() + gaps
 }
 
-/// The keys that fit in `width`: they drop from the right, and there may be
+/// The words that fit in `width`: they drop from the right, and there may be
 /// none left.
-fn fit_keys<'a, 'b>(pairs: &'a [(&'b str, &'b str)], width: usize) -> &'a [(&'b str, &'b str)] {
-    let fits = |count: &usize| keys_width(&pairs[..*count]) <= width;
-    let count = (0..=pairs.len()).rev().find(fits).unwrap_or(0);
-    &pairs[..count]
+fn fit_words(words: &[Word], width: usize) -> &[Word] {
+    let fits = |count: &usize| words_width(&words[..*count]) <= width;
+    let count = (0..=words.len()).rev().find(fits).unwrap_or(0);
+    &words[..count]
 }
 
-/// `[run]  [submit]`, each pressing its key.
-fn draw_keys(frame: &mut Frame, row: Rect, pairs: &[(&str, &str)]) {
+/// ` confirm    cancel `, each pressing its key.
+fn draw_words(frame: &mut Frame, row: Rect, words: &[Word]) {
     let mut x = row.x;
-    for (key, label) in pairs {
+    for (key, label, color) in words {
         let area = Rect {
             x,
-            width: button_width(key, label),
+            width: ui::button_width(label),
             ..row
         }
         .intersection(row);
-        if let Some(press) = ui::hinted_key(key) {
-            ui::button_at(frame, area, press, label, None);
-        }
+        ui::key_button(frame, area, key, label, *color);
         x += area.width + ui::BUTTON_GAP;
     }
 }
 
 /// The icons from the left end of `row`, each after a blank cell and pressing
-/// its key. Returns the name and key of the one under the pointer.
-fn draw_icons(frame: &mut Frame, row: Rect, icons: &[Option<ConsoleIcon>]) -> Option<String> {
-    let mut name = None;
+/// its key.
+fn draw_icons(frame: &mut Frame, row: Rect, icons: &[Option<ConsoleIcon>]) {
     let pitch = (ui::ICON_GAP + ui::ICON_WIDTH) as usize;
     for (x, icon) in (row.x + ui::ICON_GAP..).step_by(pitch).zip(icons) {
         let Some(icon) = icon else { continue };
@@ -745,7 +749,7 @@ fn draw_icons(frame: &mut Frame, row: Rect, icons: &[Option<ConsoleIcon>]) -> Op
             ui::press_area(area, press);
         }
         if lit {
-            name = Some(format!("{} · {}", icon.name, icon.key));
+            ui::set_pointed_name(icon.name, icon.key);
             // The paper plane is wider than the other icons, so its box goes
             // on for half a cell to keep it in the middle. The fill is the
             // background, as in the box, so that no seam shows between them.
@@ -760,7 +764,6 @@ fn draw_icons(frame: &mut Frame, row: Rect, icons: &[Option<ConsoleIcon>]) -> Op
             }
         }
     }
-    name
 }
 
 /// The header's wordmark: `zch` on a pill tinted with the theme's signature
@@ -790,13 +793,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keys_drop_from_the_right_and_can_vanish() {
-        let pairs = [("r", "run"), ("s", "submit"), ("e", "edit")];
-        // "[run]  [submit]"
-        assert_eq!(fit_keys(&pairs, 200), pairs);
-        assert_eq!(keys_width(&pairs[..2]), 15);
-        assert_eq!(fit_keys(&pairs, 15), &pairs[..2]);
-        assert_eq!(fit_keys(&pairs, 14), &pairs[..1]);
-        assert!(fit_keys(&pairs, 4).is_empty());
+    fn words_drop_from_the_right_and_can_vanish() {
+        let word = |key, label| (key, label, Color::Reset);
+        let words = [word("r", "run"), word("s", "submit"), word("e", "edit")];
+        // " run    submit "
+        assert_eq!(fit_words(&words, 200), words);
+        assert_eq!(words_width(&words[..2]), 15);
+        assert_eq!(fit_words(&words, 15), &words[..2]);
+        assert_eq!(fit_words(&words, 14), &words[..1]);
+        assert!(fit_words(&words, 4).is_empty());
     }
 }
