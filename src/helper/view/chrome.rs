@@ -746,6 +746,17 @@ fn draw_icons(frame: &mut Frame, row: Rect, icons: &[Option<ConsoleIcon>]) -> Op
         }
         if lit {
             name = Some(format!("{} · {}", icon.name, icon.key));
+            // The paper plane is wider than the other icons, so its box goes
+            // on for a bit in the blank cell after it to keep it in the middle.
+            if icon.icon == icons::SUBMIT {
+                let after = Rect {
+                    x: area.right(),
+                    width: ui::ICON_GAP,
+                    ..area
+                };
+                let edge = Span::styled("▍", Style::new().fg(color).bg(ground));
+                frame.render_widget(edge, after);
+            }
         }
     }
     name

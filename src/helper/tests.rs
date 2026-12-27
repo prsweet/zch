@@ -4905,8 +4905,16 @@ fn console_icons_say_their_name_and_press_their_key() {
                 assert_eq!(ui::reveal_at(on_message), None);
                 let buffer = terminal.backend().buffer();
                 assert_eq!(buffer[on_message].fg, theme::muted());
-                for (x, symbol) in (at.x - 1..).zip(["▎", icon, " ", " "]) {
+                for (x, symbol) in (at.x - 1..).zip(["▎", icon, " "]) {
                     assert_eq!(buffer[(x, at.y)].symbol(), symbol);
+                }
+                // Only the box of the wide paper plane goes on after its cells.
+                let after = &buffer[(at.x + 2, at.y)];
+                if icon == icons::SUBMIT {
+                    assert_eq!(after.symbol(), "▍");
+                    assert_eq!((after.fg, after.bg), (colour, theme::surface()));
+                } else {
+                    assert_eq!(after.symbol(), " ");
                 }
                 // A thin bar before the box, in the cell that is blank at rest.
                 assert_eq!(buffer[bar].symbol(), "▕");
@@ -4923,6 +4931,8 @@ fn console_icons_say_their_name_and_press_their_key() {
 
                 helper.handle_event(mouse(MouseEventKind::Moved, away));
                 assert_eq!(draw!(helper), resting, "the message is back");
+                let after = &terminal.backend().buffer()[(at.x + 2, at.y)];
+                assert_eq!(after.symbol(), " ");
                 // The bar's cell lights nothing, and a click there does nothing.
                 let (mode, running) = (helper.input_mode, helper.running);
                 helper.handle_event(mouse(MouseEventKind::Moved, bar));
