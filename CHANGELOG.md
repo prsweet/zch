@@ -3,30 +3,19 @@
 ## Unreleased
 
 - Each folder keeps its own cases. Files with the same name in different folders no longer share cases or a URL, so a submission cannot go to the wrong problem.
-- Importing a problem again keeps the cases you added or edited. It opens the file and loads what you saved, whichever link you opened the problem from (`/problem/h`, `/problem/H`, the problemset).
-- When two contests have a problem with the same name, the second file is named after its contest instead of a random code.
-- `o` goes back to the original samples, after asking.
-- A problem you already have in another folder starts from its original samples when you open its file.
-- `zch sync [folder]` finds your cases again after a folder was moved or renamed, and converts cases saved by older versions.
-- `zch send` for the file that is already open keeps unsaved edits and the verdicts on screen, and `zch send r` runs what is on screen.
-- Every test case has three small icons after its number: run, edit and delete. Each acts on that case alone, and `r`, `e` and `x` work as before.
-- A single case can run on its own; the others keep their verdict, output and time. The submit dialog counts it only while the source is the one of the last full run, and it no longer says that all cases passed when one has no verdict.
-- The bottom is a single row, the console: the mode, the message, and icons for run all, submit, add and help on the right. Resting the pointer on an icon shows its name and key. During a run the first one is stop. What has no icon is in the help, also during a run or an interactive session.
-- The submissions extend the bottom bar upwards: a title bar with their count, and the list on a ground of its own. Without any, there is nothing above the console. The names of finished submissions are quieter.
-- Two layouts: full (the default) keeps the app bar and folder path on their own rows, and compact is switched on with `compact` in the config sheet (`c`), previewed live. Everything below the header is the same in both.
-- In compact layout, the header is one line: the folder next to `zch`, and the problem on the right. The version stays in the full header and on the `n` sheet.
-- Rest the pointer on the folder or the problem name in the header to see it in full, and click to copy it.
-- Dialogs rise from the bottom bar over the full width, so the header and, for the short ones, your cases stay in view.
-- Dialogs work with the mouse alone: buttons to answer a question, arrows and fields in the config, `×` to remove a flag. The keys are in the help (`Ctrl-H`), whose lines can be clicked.
-- Buttons in words look and fill like the icons: bold in their own colour, with no brackets and no key on them. While the pointer is on one, the console shows its name and key.
-- The header is one row shorter than in 3.2.0: the rule sits in the padding row under the folder, giving the cases one more row (compact drops two more).
-- The line above the cases touches the header, with no gap between.
-- If the config can't be saved, the previewed theme and layout go back to the saved ones.
-- In the directory console (`d`), `ls` and `Tab` open what they find as a list over the cases: click a folder to put its path in the command line. Messages go to the bottom console, and a command that failed stays to be corrected.
-- The directory console takes `cd ~`, `ls [-a] [folder]`, and names with spaces in quotes or with `\ `, in `rm` too. `rm` also refuses the folders above your home folder.
-- Dialogs use only their own colour, the one of the mode in the console.
-- Below the cases there is one blank row, the same as above them. The smallest window is `48 × 21` in the full layout and `48 × 19` in compact.
-- Codeforces submissions only follow the tab zch opened, catch post-submit errors, CAPTCHAs and shared-problem rows, and stop with the tab left open if no submission appears within about 40 seconds.
+- Importing a problem again keeps the cases you added or edited. `o` goes back to the original samples, after asking.
+- A problem you already have in another folder starts from its original samples. When two contests have a problem with the same name, the second file in a folder is named after its contest.
+- `zch sync [folder]` finds your cases again after a folder was moved or renamed. It also converts cases saved by older versions.
+- Every case has icons to run, edit or delete just that one.
+- The bottom row has icons for run all, submit, add and help; rest the pointer on one to see its name and key. Submissions show right above it.
+- The icons need a Nerd Font in your terminal. Without one they show as empty boxes.
+- Two layouts: full (the default), and compact with a one-line header. Switch in the config sheet (`c`).
+- Dialogs rise from the bottom and work with the mouse alone.
+- Rest the pointer on the folder or the problem name to see it in full, and click the card that opens to copy it.
+- In the directory console (`d`), `ls` and `Tab` open a list you can click. `cd ~` and names with spaces work, and a command that failed stays to be corrected.
+- Submitting follows only the tab zch opened, and reports errors and CAPTCHAs. It stops after about 40 seconds if no submission appears.
+- Source code with non-English characters reaches Codeforces unchanged. Only links to codeforces.com are submitted.
+- `zch send` for the file that is already open keeps unsaved edits and verdicts.
 
 ## 3.2.0
 

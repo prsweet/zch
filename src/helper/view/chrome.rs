@@ -1,4 +1,5 @@
-//! The frame around the work: header, progress rule, submissions, console.
+//! The frame around the work: header, progress rule, footer line, submissions,
+//! console.
 
 use super::*;
 use crate::components::icons;
@@ -699,6 +700,18 @@ impl Helper {
             ],
         }
     }
+}
+
+/// The line that sits on the footer, always plain. The rest of its row is the
+/// blank canvas below the cases.
+pub(super) fn draw_footer_rule(frame: &mut Frame, row: Rect) {
+    frame.render_widget(
+        Span::styled(
+            ui::BOTTOM_RULE.repeat(row.width as usize),
+            Style::new().fg(theme::border()).bg(theme::bg()),
+        ),
+        row,
+    );
 }
 
 /// The cells `words` take as a row of buttons.

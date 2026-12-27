@@ -410,6 +410,11 @@ pub(super) fn row_text(terminal: &Terminal<TestBackend>, y: u16) -> String {
         .collect()
 }
 
+/// The row with the footer's line, `width` cells wide.
+fn footer_line(width: u16) -> String {
+    crate::components::ui::BOTTOM_RULE.repeat(width as usize)
+}
+
 #[test]
 fn add_edit_and_persist_custom_case() {
     let root = temp_root("edit");
@@ -3636,8 +3641,12 @@ fn both_layouts_stack_header_body_footer_and_rules() {
             let subs = helper.submissions_area;
             assert_eq!(subs.height, 2, "title + 1 submission row: {subs:?}");
             assert_eq!(subs.bottom(), console_y, "nothing between them");
-            // The cases run right up to the blank row over the title.
-            assert_eq!(row_text(&terminal, subs.y - 1).trim(), "", "{screen}");
+            // The cases run right up to the row with the footer's line.
+            assert_eq!(
+                row_text(&terminal, subs.y - 1),
+                footer_line(width),
+                "{screen}"
+            );
             assert_eq!(
                 body_top as usize + helper.tc_list.available_height,
                 (subs.y - 1) as usize,
@@ -4107,9 +4116,106 @@ fn both_layouts_toggle_live_and_handle_too_small() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Below the cases there is one quiet row before the console. The last row of
-/// a case sits right on it, mid-case and at the end of
-/// the list, in both layouts, like the one quiet row above the cases.
+/// The footer has a line like the header's: at the bottom edge of the blank
+/// canvas row below the cases, so it touches the console or the submissions'
+/// title bar, and plain whatever the header's line shows.
+/// `ZCH_DUMP=1 cargo test the_footer_has -- --nocapture` prints each screen.
+#[test]
+fn the_footer_has_the_line_of_the_header() {
+    use crate::components::ui;
+
+    let root = temp_root("footer_line");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+
+    for compact in [false, true] {
+        let min_size = (
+            crate::components::splash::MIN_WIDTH,
+            view::frame_layout(compact).min_height(),
+        );
+        for (width, height) in [min_size, (80, 24)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            let mut check = |helper: &mut Helper, what: &str, below: u16| {
+                helper.config_menu.compact = compact;
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                if std::env::var("ZCH_DUMP").is_ok() {
+                    println!("── compact={compact} {width}x{height}: {what} ──");
+                }
+                dump_screen(&terminal);
+                let screen = screen_text(&terminal);
+                let buffer = terminal.backend().buffer();
+                let line_y = height - 1 - below - 1;
+                for x in 0..width {
+                    let cell = &buffer[(x, line_y)];
+                    assert_eq!(cell.symbol(), ui::BOTTOM_RULE, "{what}\n{screen}");
+                    assert_eq!(cell.fg, theme::border(), "{what}");
+                    assert_eq!(cell.bg, theme::bg(), "{what}");
+                }
+                // The body runs right up to it, with no second blank row.
+                if helper.active_problem.is_some() {
+                    let body_top = helper.header_area.bottom() + 2;
+                    let body = helper.tc_list.available_height as u16;
+                    assert_eq!(body_top + body, line_y, "{what}\n{screen}");
+                } else if (width, height) == min_size {
+                    let above = row_text(&terminal, line_y - 1);
+                    assert_ne!(above.trim(), "", "{what}\n{screen}");
+                }
+                assert_eq!(helper.submissions_area.height, below, "{what}");
+                if below > 0 {
+                    assert_eq!(helper.submissions_area.y, line_y + 1, "{what}");
+                    assert!(row_text(&terminal, line_y + 1).contains("Submissions"));
+                }
+                // No other line down to the console.
+                for y in line_y + 1..height {
+                    let row = row_text(&terminal, y);
+                    assert!(!row.contains(ui::TOP_RULE), "{screen}");
+                    assert!(!row.contains(ui::BOTTOM_RULE), "{screen}");
+                }
+                let rule_y = helper.header_area.bottom();
+                let rule = &buffer[(0, rule_y)];
+                assert_eq!(rule.symbol(), ui::BOTTOM_RULE);
+                assert_eq!(rule.bg, theme::surface());
+                rule.fg
+            };
+
+            let mut start = Helper::new(work.clone(), &fs_ops);
+            check(&mut start, "splash", 0);
+
+            let mut helper = judged_helper(work.clone(), &fs_ops);
+            helper.motion.flash = None;
+            let plain = check(&mut helper, "with a submission", 2);
+            assert_eq!(plain, theme::border());
+            // The flash of a result is the header's alone.
+            helper.motion.flash = Some((Tone::Error, Instant::now()));
+            let flash = check(&mut helper, "flash", 2);
+            assert_ne!(flash, theme::border());
+            helper.motion.flash = None;
+            helper.submissions.clear();
+            check(&mut helper, "without submissions", 0);
+            // So is the progress of a run.
+            helper.running = true;
+            helper.run_progress.done = 1;
+            helper.run_progress.total = 1;
+            helper.motion.progress = 1.0;
+            let progress = check(&mut helper, "running", 0);
+            assert_eq!(progress, theme::accent());
+            helper.running = false;
+
+            // A dialog rises from the console and covers it.
+            helper.input_mode = InputMode::ConfirmQuit;
+            terminal.draw(|f| helper.draw(f)).unwrap();
+            let covered = row_text(&terminal, height - 2);
+            assert!(!covered.contains(ui::BOTTOM_RULE), "{covered}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Below the cases there is one quiet row before the console, blank but for the
+/// footer's line at its bottom edge. The last row of a case sits right on it,
+/// mid-case and at the end of the list, in both layouts, like the one quiet row above the cases.
 /// `ZCH_DUMP=1 cargo test one_blank_row -- --nocapture` prints each screen.
 #[test]
 fn one_blank_row_between_the_cases_and_the_console() {
@@ -4138,7 +4244,7 @@ fn one_blank_row_between_the_cases_and_the_console() {
         let gap = height - 2;
 
         // Draws, then checks the gaps: the row right above the lower one is
-        // the case's own last row (its rail), and both are blank. Gives back
+        // the case's own last row (its rail), and both are quiet. Gives back
         // the row above the lower one.
         let draw =
             |helper: &mut Helper, terminal: &mut Terminal<TestBackend>, what: &str| -> String {
@@ -4150,7 +4256,11 @@ fn one_blank_row_between_the_cases_and_the_console() {
                 dump_screen(terminal);
                 let screen = screen_text(terminal);
                 let buf = terminal.backend().buffer();
-                assert_eq!(row_text(terminal, gap).trim(), "", "{what}\n{screen}");
+                assert_eq!(
+                    row_text(terminal, gap),
+                    footer_line(width),
+                    "{what}\n{screen}"
+                );
                 assert_eq!(
                     row_text(terminal, gap + 1).contains(icons::RUN_ALL),
                     helper.input_mode == InputMode::Normal,
@@ -4793,8 +4903,8 @@ fn the_action_row_sits_above_the_console() {
                     }
                     assert_eq!(!helper.submissions_scrollbar_area.is_empty(), count > 4);
 
-                    // One blank row, and the cases right above it.
-                    assert_eq!(row_text(&terminal, top - 1).trim(), "", "{screen}");
+                    // The footer's line, and the cases right above its row.
+                    assert_eq!(row_text(&terminal, top - 1), footer_line(width), "{screen}");
                     let body_top = layout.header_rows() + 2;
                     let body = helper.tc_list.available_height;
                     assert_eq!(body as u16, top - 1 - body_top, "{what}\n{screen}");
@@ -4822,7 +4932,7 @@ fn the_action_row_sits_above_the_console() {
             }
         }
 
-        // The start screen has only help, and a blank row above the console.
+        // The start screen has only help, and the line's row above the console.
         let mut helper = Helper::new(work.clone(), &fs_ops);
         helper.config_menu.compact = compact;
         let mut terminal = Terminal::new(TestBackend::new(min_width, min_height)).unwrap();
@@ -4834,7 +4944,8 @@ fn the_action_row_sits_above_the_console() {
         for icon in [icons::RUN, icons::RUN_ALL, icons::SUBMIT, icons::ADD, "["] {
             assert!(!console.contains(icon), "{screen}");
         }
-        assert_eq!(row_text(&terminal, min_height - 2).trim(), "", "{screen}");
+        let line = row_text(&terminal, min_height - 2);
+        assert_eq!(line, footer_line(min_width), "{screen}");
         assert_ne!(row_text(&terminal, min_height - 3).trim(), "", "{screen}");
     }
 

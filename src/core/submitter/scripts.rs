@@ -192,6 +192,73 @@ mod tests {
         }
     }
 
+    /// Run fill.js on a small fake page in Node and read the textarea back.
+    #[test]
+    fn submitted_source_keeps_non_ascii_text() {
+        if Command::new("node").arg("--version").output().is_err() {
+            return;
+        }
+        let source = "// नमस्ते दुनिया → 🎉 é\nint main() { puts(\"हिन्दी → 🚀\"); }";
+        let fill = Scripts::new(
+            &detect_platform("https://codeforces.com/contest/2266/problem/E").unwrap(),
+            source,
+            "89",
+            "E__No_Trace",
+        )
+        .fill;
+        assert!(fill.is_ascii(), "AppleScript reads the file as MacRoman");
+
+        let harness = r#"
+const assert = require('assert');
+const vm = require('vm');
+const fs = require('fs');
+
+const fillJS = fs.readFileSync(process.argv[2], 'utf8');
+const source = fs.readFileSync(process.argv[3], 'utf8');
+
+const textarea = { value: '' };
+const form = {};
+const answer = vm.runInNewContext(fillJS, {
+    atob,
+    TextDecoder,
+    setTimeout: function() {},
+    document: {
+        getElementById(id) {
+            return { sourceCodeTextarea: textarea, submitForm: form }[id] || null;
+        },
+        querySelector() { return null; },
+    },
+});
+assert.strictEqual(answer, 'SUBMITTED');
+assert.strictEqual(textarea.value, source);
+"#;
+
+        let fill_path = temp_file("fill_text", ".js");
+        let source_path = temp_file("fill_source", ".txt");
+        let harness_path = temp_file("fill_harness", ".js");
+        fs::write(&fill_path, fill).unwrap();
+        fs::write(&source_path, source).unwrap();
+        fs::write(&harness_path, harness).unwrap();
+
+        let out = Command::new("node")
+            .arg(&harness_path)
+            .arg(&fill_path)
+            .arg(&source_path)
+            .output()
+            .unwrap();
+
+        let _ = fs::remove_file(&fill_path);
+        let _ = fs::remove_file(&source_path);
+        let _ = fs::remove_file(&harness_path);
+
+        assert!(
+            out.status.success(),
+            "Node script test failed:\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
     /// Exercise result.js and baseline.js against small fake pages in Node.
     #[test]
     fn result_and_baseline_scripts_behave_on_fake_pages() {

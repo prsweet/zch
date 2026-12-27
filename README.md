@@ -29,7 +29,7 @@ Click Competitive Companion on a Codeforces problem and the source file opens in
 - **macOS** — submission uses Safari and Apple Events.
 - **[Zed](https://zed.dev/)** with its command-line tool installed (command palette → `cli: install`, so `zed` works in a terminal), and the **[Competitive Companion](https://github.com/jmerle/competitive-companion)** browser extension. zch opens each new problem with `zed -a <file>`.
 - A **compiler** for your language: Apple Clang or Homebrew `g++` for C++, `python3`, or a JDK.
-- A **[Nerd Font](https://www.nerdfonts.com/)** in your terminal, for the file and folder icons.
+- A **[Nerd Font](https://www.nerdfonts.com/)** in your terminal, for the file and folder icons and for the buttons: run, submit, add, help, and those of each case. Without one they show as empty boxes.
 - To submit: **Safari** with *Allow JavaScript from Apple Events* turned on (Settings → Advanced → *Show features for web developers*, then Develop → *Allow JavaScript from Apple Events*).
 
 ## Installation

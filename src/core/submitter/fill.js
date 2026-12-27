@@ -1,6 +1,8 @@
 (function() {
     try {
-        var code = atob('__CODE_B64__');
+        // atob gives one character per byte; the bytes are UTF-8.
+        var bytes = Uint8Array.from(atob('__CODE_B64__'), function(c) { return c.charCodeAt(0); });
+        var code = new TextDecoder('utf-8', {ignoreBOM: true}).decode(bytes);
 
         // Problem selection: text input (problemset) or dropdown (contest)
         var probInput = document.querySelector('input[name="submittedProblemCode"]');
