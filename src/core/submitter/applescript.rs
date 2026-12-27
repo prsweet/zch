@@ -44,22 +44,31 @@ struct ScriptPaths<'a> {
     result: &'a Path,
 }
 
+/// `value` for the inside of an AppleScript string, which it cannot end.
+fn escaped(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
 fn build_applescript(platform: &Platform, paths: &ScriptPaths, tag: &str) -> String {
-    // Quotes inside the inline `do JavaScript` string must be escaped for AppleScript.
-    let safe_selector = platform.ready_selector.replace('"', "\\\"");
     let (_prefix, results_url, results_mark) = tracking(&platform.submit_url);
     let cf_host = host(&platform.submit_url);
     APPLESCRIPT_TEMPLATE
         .replace("__APP__", APP_NAME)
-        .replace("__SUBMIT_URL__", &platform.submit_url)
-        .replace("__TAG__", tag)
-        .replace("__CF_HOST__", cf_host)
-        .replace("__RESULTS_URL__", &results_url)
-        .replace("__RESULTS_MARK__", results_mark)
-        .replace("__READY_SELECTOR__", &safe_selector)
-        .replace("__FILL_JS_PATH__", &paths.fill.to_string_lossy())
-        .replace("__BASELINE_JS_PATH__", &paths.baseline.to_string_lossy())
-        .replace("__RESULT_JS_PATH__", &paths.result.to_string_lossy())
+        .replace("__SUBMIT_URL__", &escaped(&platform.submit_url))
+        .replace("__TAG__", &escaped(tag))
+        .replace("__CF_HOST__", &escaped(cf_host))
+        .replace("__RESULTS_URL__", &escaped(&results_url))
+        .replace("__RESULTS_MARK__", &escaped(results_mark))
+        .replace("__READY_SELECTOR__", &escaped(platform.ready_selector))
+        .replace("__FILL_JS_PATH__", &escaped(&paths.fill.to_string_lossy()))
+        .replace(
+            "__BASELINE_JS_PATH__",
+            &escaped(&paths.baseline.to_string_lossy()),
+        )
+        .replace(
+            "__RESULT_JS_PATH__",
+            &escaped(&paths.result.to_string_lossy()),
+        )
 }
 
 /// Run the submission in Safari and return the final state it reports.
@@ -184,10 +193,46 @@ pub(super) fn run_applescript(
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
-    use std::{fs, process::Command};
+    use std::{fs, path::Path, process::Command};
 
-    use super::{ScriptPaths, build_applescript, temp_file};
-    use crate::core::submitter::platform::detect_platform;
+    use super::{ScriptPaths, build_applescript, escaped, temp_file};
+    use crate::core::submitter::platform::{Platform, detect_platform};
+
+    #[test]
+    fn a_pasted_value_cannot_end_its_string() {
+        // AppleScript itself reads the value back whole.
+        let value = r#"a" & (do shell script "echo ran") & "b\" & "c\\"#;
+        let out = Command::new("/usr/bin/osascript")
+            .arg("-e")
+            .arg(format!("return \"{}\"", escaped(value)))
+            .output()
+            .expect("osascript should run");
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), value);
+
+        // Each value goes through it, the ready selector only once.
+        let platform = Platform {
+            submit_url: r#"https://h"\/p"\/submit"#.to_string(),
+            problem_code: "A".to_string(),
+            ready_selector: r#"select[name="x"]"#,
+        };
+        let paths = ScriptPaths {
+            fill: Path::new(r#"/fill"\"#),
+            baseline: Path::new(r#"/baseline"\"#),
+            result: Path::new(r#"/result"\"#),
+        };
+        let script = build_applescript(&platform, &paths, r#"tag"\"#);
+        for pasted in [
+            r#"{URL:"https://h\"\\/p\"\\/submit#tag\"\\"}"#,
+            r#"findSubmitTab(submitTab, "tag\"\\", "h\"\\")"#,
+            r#"set URL of submitTab to "https://h\"\\/p\"\\/my""#,
+            r#"querySelector('select[name=\"x\"]')"#,
+            r#"POSIX file "/fill\"\\""#,
+            r#"POSIX file "/baseline\"\\""#,
+            r#"POSIX file "/result\"\\""#,
+        ] {
+            assert!(script.contains(pasted), "{pasted} missing:\n{script}");
+        }
+    }
 
     #[test]
     fn generated_applescript_compiles() {

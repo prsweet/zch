@@ -1,4 +1,5 @@
-//! The frame around the work: header, progress rule, submissions, console.
+//! The frame around the work: header, progress rule, footer line, submissions,
+//! console.
 
 use super::*;
 use crate::components::icons;
@@ -699,6 +700,17 @@ impl Helper {
             ],
         }
     }
+}
+
+/// The line on top of the footer: the header's upside down, and always plain.
+pub(super) fn draw_footer_rule(frame: &mut Frame, row: Rect) {
+    frame.render_widget(
+        Span::styled(
+            ui::TOP_RULE.repeat(row.width as usize),
+            Style::new().fg(theme::border()).bg(theme::surface()),
+        ),
+        row,
+    );
 }
 
 /// The cells `words` take as a row of buttons.
