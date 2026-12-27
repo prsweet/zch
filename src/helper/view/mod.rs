@@ -3,7 +3,7 @@
 //! Full layout (default); R, E and D stand for the run, edit and delete icons,
 //! P, S, A and H for run all, submit, add and help:
 //! ```text
-//!   zch  v3.2.0                                      ● E_Prime_Destruction    ┐ header
+//!   zch  v3.5.0                                      ● E_Prime_Destruction    ┐ header
 //!                                                                             │ (surface)
 //!   ~ › cp › round912                                                         ┘
 //! ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────  progress

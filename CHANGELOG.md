@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.5.0
 
 - Each folder keeps its own cases. Files with the same name in different folders no longer share cases or a URL, so a submission cannot go to the wrong problem.
 - Importing a problem again keeps the cases you added or edited. `o` goes back to the original samples, after asking.

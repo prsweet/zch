@@ -111,7 +111,7 @@ impl Helper {
         self.text_regions.push(path_row);
     }
 
-    /// Full layout's top row: `zch  v3.2.0` on the left, the loaded problem
+    /// Full layout's top row: `zch  v3.5.0` on the left, the loaded problem
     /// on the right. The folder path has its own row below, so the two never
     /// compete for width.
     fn draw_full_app_bar(&mut self, frame: &mut Frame, row: Rect, now: Instant) {
