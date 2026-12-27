@@ -7,7 +7,6 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::helper) enum Sheet {
     Help,
-    Log,
     Changelog,
     Config,
     Submit,

@@ -16,6 +16,7 @@
 - Submitting follows only the tab zch opened, and reports errors and CAPTCHAs. It stops after about 40 seconds if no submission appears.
 - Source code with non-English characters reaches Codeforces unchanged. Only links to codeforces.com are submitted.
 - `zch send` for the file that is already open keeps unsaved edits and verdicts.
+- The message history (`m`) is gone; the bottom row still shows the latest message.
 
 ## 3.2.0
 

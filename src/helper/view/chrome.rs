@@ -28,7 +28,6 @@ const DELETE_KEYS: Keys = &[("Enter", "confirm"), ("Esc", "cancel")];
 const GENERAL_KEYS: Keys = &[
     ("d", "directory"),
     ("c", "config"),
-    ("m", "messages"),
     ("n", "what's new"),
     ("q", "quit"),
 ];
@@ -545,9 +544,6 @@ impl Helper {
         if self.show_changelog {
             return ("WHAT'S NEW".to_string(), p.accent);
         }
-        if self.show_log {
-            return ("MESSAGES".to_string(), p.accent);
-        }
         let position = || {
             format!(
                 "{}/{}",
@@ -645,9 +641,6 @@ impl Helper {
         }
         if self.show_changelog {
             return vec![("↑↓", "scroll"), ("PgUp/PgDn", "page"), ("Esc", "close")];
-        }
-        if self.show_log {
-            return vec![("Esc", "close")];
         }
         match self.input_mode {
             InputMode::Normal => {

@@ -113,7 +113,7 @@ pub struct Helper {
     pub submissions: Vec<Submission>,
     pub running: bool,
     pub dirty: bool,
-    /// The status line and its message log.
+    /// The status line.
     pub status: Status,
     pending_submit: Option<PendingSubmit>,
     run_id: u64,
@@ -129,7 +129,6 @@ pub struct Helper {
     pane_dialog: Option<PaneDialog>,
     last_click: Option<(Instant, ClickTarget)>,
     show_help: bool,
-    show_log: bool,
     show_changelog: bool,
     changelog_scroll: usize,
     /// The last drawn changelog's furthest scroll and page size.
@@ -195,7 +194,6 @@ impl Helper {
             pane_dialog: None,
             last_click: None,
             show_help: false,
-            show_log: false,
             show_changelog: false,
             changelog_scroll: 0,
             changelog_limits: (0, 1),

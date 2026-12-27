@@ -17,7 +17,6 @@ The icons at the right end of the bottom row are what you need most: run all, su
 | `n` | what's new: the changelog, also shown once after an upgrade |
 | `d` | directory console: `cd <path>`, `ls [-a] [folder]`, `pwd`, `mkdir <path>`, `rm [-r] [-f] <path>` |
 | `c` | config: language, compile flags, theme, compact, editor |
-| `m` | messages: everything the console said this session |
 | `Esc` | cancel a running test |
 | `Ctrl-H` | keys for the current mode |
 | `q` | quit (asks first while a submission is still being judged) |
