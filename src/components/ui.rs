@@ -406,19 +406,34 @@ pub const ICON_GAP: u16 = 1;
 
 /// An icon in the middle of its 3 cells on `ground`, in its own colour, which
 /// fills them when it is `lit`. A Nerd Font icon is wider than its cell and
-/// reaches to the right, so the fill starts a quarter cell late to keep the
-/// icon in its middle.
+/// reaches to the right, so [`icons::box_cells`] trims the fill around it.
 pub fn icon(buf: &mut Buffer, area: Rect, icon: &str, color: Color, ground: Color, lit: bool) {
-    let line = if lit {
-        let fill = Style::new().bg(color);
-        Line::from(vec![
-            Span::styled("▎", fill.fg(ground)),
-            Span::styled(format!("{icon} "), fill.fg(theme::bg()).bold()),
-        ])
-    } else {
-        Line::styled(format!(" {icon} "), Style::new().fg(color).bg(ground))
+    if !lit {
+        let rest = Style::new().fg(color).bg(ground);
+        Line::styled(format!(" {icon} "), rest).render(area, buf);
+        return;
+    }
+    let fill = Style::new().fg(ground).bg(color);
+    // A block at the right end is the fill itself, a space is all of it.
+    let end = |block: &'static str| match block {
+        " " => Span::styled(block, fill),
+        _ => Span::styled(block, Style::new().fg(color).bg(ground)),
     };
-    line.render(area, buf);
+    let [left, right, after] = icons::box_cells(icon);
+    Line::from(vec![
+        Span::styled(left, fill),
+        Span::styled(icon, fill.fg(theme::bg()).bold()),
+        end(right),
+    ])
+    .render(area, buf);
+    if after != " " {
+        let next = Rect {
+            x: area.right(),
+            width: 1,
+            ..area
+        };
+        end(after).render(next.intersection(buf.area), buf);
+    }
 }
 
 /// An icon after a case's number, on the canvas.

@@ -21,7 +21,7 @@ Click Competitive Companion on a Codeforces problem and the source file opens in
 - **Codeforces submission** — one key submits through Safari in the background, and the verdict streams back.
 - **Read anything cut short** — double-click a box, error or message that did not fit to open it whole.
 - **Four themes** — prsweet (default), catppuccin, obsidian and daylight (light).
-- **Two layouts** — full (default) puts the app bar and folder path on their own rows with a blank row under the submissions; compact puts them on one header line and drops that blank row. The cases keep the same spacing in both.
+- **Two layouts** — full (default) puts the app bar and folder path on their own rows; compact puts them on one header line. Everything below the header is the same in both.
 - **C++, Python 3 and Java** — compile flags are explicit tags you set per language; zch adds none of its own.
 
 ## Prerequisites

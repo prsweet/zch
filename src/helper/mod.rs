@@ -141,6 +141,7 @@ pub struct Helper {
     next_session_id: u64,
     listener: Listener,
     motion: view::Motion,
+    gap: view::Gap,
     /// What the left button went down on.
     pressed: Option<Press>,
     /// The directory console's last message, gone with its next command.
@@ -203,6 +204,7 @@ impl Helper {
             delete_asked_from: InputMode::DeleteSelect,
             listener: Listener::Up(crate::core::receiver::listen_port()),
             motion: view::Motion::new(),
+            gap: view::Gap::from_env(),
             pressed: None,
             directory_notice: None,
             press: None,

@@ -223,6 +223,21 @@ pub mod icons {
     pub const PROMPT: &str = "❯";
     /// The focus rail at the left edge of the selected case or pane.
     pub const RAIL: &str = "▎";
+
+    /// The cells around an icon while its box is filled: left of it, right of
+    /// it, and the blank one after the box. Each icon has its own width, so
+    /// the blocks trim the box, or widen it into the blank cell, until about
+    /// half a cell is left on both sides. Measured in a real terminal.
+    pub fn box_cells(icon: &str) -> [&'static str; 3] {
+        match icon {
+            ADD | STOP | DELETE => ["▍", " ", " "],
+            SUBMIT => ["▌", " ", "▎"],
+            // The only one narrow enough for a block in its right cell.
+            HELP => ["▌", "▌", " "],
+            // RUN_ALL, RUN and EDIT.
+            _ => ["▌", " ", " "],
+        }
+    }
 }
 
 /// A one-cell scrollbar: no track, a half-block thumb in the border colour

@@ -265,7 +265,7 @@ impl Helper {
     pub(in crate::helper) fn submissions_viewport(&self) -> usize {
         match self.submissions_area.height {
             0 => SUBMISSION_VIEWPORT,
-            // Without the title's line.
+            // Without the title bar.
             rows => rows as usize - 1,
         }
     }
@@ -322,8 +322,8 @@ impl Helper {
                 .is_some_and(|s| s.alive && !s.stopping)
     }
 
-    /// A line with the title that says how many are still out, then one row
-    /// per submission, newest first: its state glyph and problem, what the judge
+    /// The footer goes on upwards: a title bar that says how many are still
+    /// out, then on a quieter ground one row per submission, newest first: its state glyph and problem, what the judge
     /// says, and how long so far while it is out.
     pub(in crate::helper) fn draw_submissions(
         &mut self,
@@ -344,20 +344,13 @@ impl Helper {
             0 => format!("{total} done"),
             n => format!("{n} judging · {} done", total - n),
         };
-        let title = "Submissions";
-        let line = inset(Rect { height: 1, ..area });
-        // Besides them: two cells of line at both ends, and four spaces.
-        let rest = (line.width as usize).saturating_sub(title.width() + count.width() + 8);
-        let rule = |cells: usize| Span::styled("─".repeat(cells), Style::new().fg(theme::border()));
-        frame.render_widget(
-            Line::from(vec![
-                rule(2),
-                Span::styled(format!(" {title} "), Style::new().fg(theme::muted()).bold()),
-                rule(rest),
-                Span::styled(format!(" {count} "), Style::new().fg(theme::faint())),
-                rule(2),
-            ]),
-            line,
+        let title_bar = Rect { height: 1, ..area };
+        ui::fill(frame, title_bar, theme::surface());
+        ui::row(
+            frame,
+            inset(title_bar),
+            Line::styled("Submissions", Style::new().fg(theme::muted()).bold()),
+            Line::styled(count, Style::new().fg(theme::faint())),
         );
 
         let area = Rect {
@@ -365,6 +358,7 @@ impl Helper {
             height: area.height - 1,
             ..area
         };
+        ui::fill(frame, area, theme::submissions());
         let rows = inset(area);
         self.text_regions.push(rows);
         let max_scroll = self.submissions_max_scroll();

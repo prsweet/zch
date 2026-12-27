@@ -24,10 +24,10 @@ The icons at the right end of the bottom row are what you need most: run all, su
 
 ## Layouts
 
-zch has two layouts; the cases keep the same spacing in both.
+zch has two layouts; everything below the header is the same in both.
 
-- **Full** (default) — the app bar (`zch`, the version and the problem) sits on one row, the folder path sits on its own row below, and there is a blank row under the submissions when any are shown. Pressing `d` turns the folder row into the directory console. Needs at least `48 × 21`.
-- **Compact** — a slim one-line header puts `zch`, the folder path and the problem on the same row (the version is on the `n` sheet), and the blank row under the submissions is dropped. Parent folders give way first so the current folder stays visible, then the end of the problem name; only a folder name wider than half the row is cut. Pressing `d` takes over the header row. Needs at least `48 × 19`.
+- **Full** (default) — the app bar (`zch`, the version and the problem) sits on one row, and the folder path sits on its own row below. Pressing `d` turns the folder row into the directory console. Needs at least `48 × 21`.
+- **Compact** — a slim one-line header puts `zch`, the folder path and the problem on the same row (the version is on the `n` sheet). Parent folders give way first so the current folder stays visible, then the end of the problem name; only a folder name wider than half the row is cut. Pressing `d` takes over the header row. Needs at least `48 × 19`.
 
 Turn **Compact** on or off in the config sheet (`c`); it previews live.
 
@@ -74,7 +74,7 @@ Cases are saved per folder and file name, so two files named `A.cpp` in differen
 
 ## Submissions
 
-Submissions show above the bottom row, with the newest at the top, under a line that says how many are still being judged. Without any, there is no line. Each has its problem and status, and a clock while it is being judged. At most four show at once, fewer in a low window; the wheel scrolls to older ones. A long name or status is cut: double-click to read all of it.
+Submissions show above the bottom row, with the newest at the top, under a title bar that says how many are still being judged. Without any, there is no title bar. Each has its problem and status, and a clock while it is being judged. At most four show at once, fewer in a low window; the wheel scrolls to older ones. A long name or status is cut: double-click to read all of it.
 
 ## Mouse
 

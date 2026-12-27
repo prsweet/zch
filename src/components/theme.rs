@@ -243,6 +243,10 @@ pub fn bg() -> Color {
 pub fn surface() -> Color {
     paint(p().surface)
 }
+/// Under the submissions: halfway between the canvas and the bars.
+pub fn submissions() -> Color {
+    blend(p().bg, p().surface, 0.5)
+}
 /// The background of every dialog: the paper the content sits on.
 pub fn card() -> Color {
     paint(p().card)
@@ -405,6 +409,20 @@ mod tests {
         assert_eq!(mix(black, white, 1.0), white);
         assert_eq!(mix(black, white, 7.0), white, "clamped");
         assert_eq!(mix(black, Rgb(200, 100, 50), 0.5), Rgb(100, 50, 25));
+    }
+
+    #[test]
+    fn the_submissions_have_a_ground_of_their_own() {
+        for theme in ThemeName::ALL {
+            set(theme);
+            let Palette { bg, surface, .. } = *p();
+            let ground = mix(bg, surface, 0.5);
+            assert_eq!(submissions(), paint(ground));
+            for other in [bg, surface] {
+                let apart = ground.0.abs_diff(other.0).max(ground.2.abs_diff(other.2));
+                assert!(apart >= 4, "{theme:?}: {ground:?} on {other:?}");
+            }
+        }
     }
 
     #[test]

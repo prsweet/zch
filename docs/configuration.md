@@ -9,7 +9,7 @@ Press `c`. `Tab` moves between five fields:
 - **Language** — C++, Python 3 or Java; `←` / `→` changes it.
 - **Compile flags** — tags such as `-O2` or `-std=c++20`.
 - **Theme** — prsweet, catppuccin, obsidian or daylight; `←` / `→` changes it, and the whole screen previews it live.
-- **Compact** — `off` (full layout, default) or `on` (slim one-line header and no blank row under the submissions); `←` / `→`, or a click on the value or arrows, switches it live.
+- **Compact** — `off` (full layout, default) or `on` (slim one-line header); `←` / `→`, or a click on the value or arrows, switches it live.
 - **Editor** — the command that opens a new problem's file, such as `zed`. Type the program only: zch adds the arguments and shows the full command under the field.
 
 `Esc` saves and closes the sheet. If the config can't be saved, the theme and the layout go back to what they were.

@@ -12,9 +12,9 @@
 - Every test case has three small icons after its number: run, edit and delete. Each acts on that case alone, and `r`, `e` and `x` work as before.
 - A single case can run on its own; the others keep their verdict, output and time. The submit dialog counts it only while the source is the one of the last full run, and it no longer says that all cases passed when one has no verdict.
 - The bottom is a single row, the console: the mode, the message, and icons for run all, submit, add and help on the right. Resting the pointer on an icon shows its name and key. During a run the first one is stop. What has no icon is in the help, also during a run or an interactive session.
-- The line above the bottom of the screen shows only together with submissions, and holds their title and count. The names of finished submissions are quieter.
-- Two layouts: full (the default) keeps the app bar and folder path on their own rows with a blank row under the submissions, and compact is switched on with `compact` in the config sheet (`c`), previewed live. The cases keep the same spacing in both.
-- In compact layout, the header is one line: the folder next to `zch`, and the problem on the right. The bottom is a row shorter too, with no blank row under the submissions. The version stays in the full header and on the `n` sheet.
+- The submissions extend the bottom bar upwards: a title bar with their count, and the list on a ground of its own. Without any, there is nothing above the console. The names of finished submissions are quieter.
+- Two layouts: full (the default) keeps the app bar and folder path on their own rows, and compact is switched on with `compact` in the config sheet (`c`), previewed live. Everything below the header is the same in both.
+- In compact layout, the header is one line: the folder next to `zch`, and the problem on the right. The version stays in the full header and on the `n` sheet.
 - Rest the pointer on the folder or the problem name in the header to see it in full, and click to copy it.
 - Dialogs rise from the bottom bar over the full width, so the header and, for the short ones, your cases stay in view.
 - Dialogs work with the mouse alone: buttons to answer a question, arrows and fields in the config, `×` to remove a flag. The keys are in the help (`Ctrl-H`), whose lines can be clicked.
