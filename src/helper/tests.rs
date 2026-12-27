@@ -4324,8 +4324,8 @@ fn case_icons_act_on_their_own_case() {
             helper.handle_event(mouse(MouseEventKind::Moved, Position::new(at.x + 1, at.y)));
             draw!();
             let buffer = terminal.backend().buffer();
-            let left = if action == Delete { "▍" } else { "▌" };
-            for (x, symbol) in (at.x - 1..).zip([left, action.icon(), " ", " "]) {
+            // The left cell keeps a quarter of the canvas.
+            for (x, symbol) in (at.x - 1..).zip(["▎", action.icon(), " ", " "]) {
                 assert_eq!(buffer[(x, at.y)].symbol(), symbol);
             }
             assert!(buffer[(at.x, at.y)].modifier.contains(Modifier::BOLD));
@@ -4862,15 +4862,13 @@ fn console_icons_say_their_name_and_press_their_key() {
             }};
         }
 
-        // With the cells left and right of the icon, and the one after.
-        let (accent, purple, error) = (theme::accent(), theme::purple(), theme::error());
-        for (icon, name, colour, [left, right, after]) in [
-            (icons::RUN_ALL, "run all · r", accent, ["▌", " ", " "]),
-            (icons::RUN, "run · r", accent, ["▌", " ", " "]),
-            (icons::SUBMIT, "submit · s", purple, ["▌", " ", "▎"]),
-            (icons::ADD, "add a case · a", accent, ["▍", " ", " "]),
-            (icons::HELP, "help · Ctrl-H", accent, ["▌", "▌", " "]),
-            (icons::STOP, "cancel run · Esc", error, ["▍", " ", " "]),
+        for (icon, name, colour) in [
+            (icons::RUN_ALL, "run all · r", theme::accent()),
+            (icons::RUN, "run · r", theme::accent()),
+            (icons::SUBMIT, "submit · s", theme::purple()),
+            (icons::ADD, "add a case · a", theme::accent()),
+            (icons::HELP, "help · Ctrl-H", theme::accent()),
+            (icons::STOP, "cancel run · Esc", theme::error()),
         ] {
             for cell in 0..3 {
                 let mut helper = new();
@@ -4903,24 +4901,16 @@ fn console_icons_say_their_name_and_press_their_key() {
                 assert_eq!(ui::reveal_at(on_message), None);
                 let buffer = terminal.backend().buffer();
                 assert_eq!(buffer[on_message].fg, theme::muted());
-                for (x, symbol) in (at.x - 1..).zip([left, icon, right, after]) {
+                for (x, symbol) in (at.x - 1..).zip(["▎", icon, " ", " "]) {
                     assert_eq!(buffer[(x, at.y)].symbol(), symbol);
                 }
-                // The left block is the ground, one at the right end the fill.
-                let ground = theme::surface();
-                assert_eq!(buffer[(at.x - 1, at.y)].fg, ground);
-                for (x, block) in [(at.x + 1, right), (at.x + 2, after)] {
-                    if block != " " {
-                        let cell = &buffer[(x, at.y)];
-                        assert_eq!((cell.fg, cell.bg), (colour, ground));
-                    }
-                }
+                // A quarter of the console's ground is left in the first cell.
+                assert_eq!(buffer[(at.x - 1, at.y)].fg, theme::surface());
                 assert_eq!(buffer[at].fg, theme::bg());
                 assert!(buffer[at].modifier.contains(Modifier::BOLD));
                 for x in at.x - 2..=at.x + 2 {
                     let on = x.abs_diff(at.x) <= 1;
-                    let filled = on && (x <= at.x || right == " ");
-                    assert_eq!(buffer[(x, at.y)].bg == colour, filled, "{x}");
+                    assert_eq!(buffer[(x, at.y)].bg == colour, on, "{x}");
                     assert_eq!(ui::press_at(Position::new(x, at.y)).is_some(), on, "{x}");
                 }
 
