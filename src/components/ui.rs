@@ -330,8 +330,9 @@ fn key_hint(code: KeyCode, label: &str) -> &'static str {
 }
 
 /// `[label key]`: every button is quiet text, in `tone` when it is the main
-/// one, and gets a ground of its own only under the pointer. Its key is
-/// dimmer than the label, or marked in it when it is part of it.
+/// one. Under the pointer all of it fills solid, brackets included: with
+/// `tone`, or with the grey of its text when it has none. Its key is dimmer
+/// than the label, or marked in it when it is part of it.
 pub fn button_at(
     frame: &mut Frame,
     area: Rect,
@@ -354,8 +355,10 @@ pub fn button_at(
             (style, style, style, dim)
         }
         (None, true) => {
-            let style = Style::new().fg(theme::text()).bg(hover());
-            (style, style, accent.bg(hover()), style.fg(theme::muted()))
+            let style = Style::new().fg(theme::bg()).bg(theme::muted()).bold();
+            // Weaker by less than on a tone, so it stays readable on grey.
+            let hint = style.fg(theme::blend(p.bg, p.muted, 0.15));
+            (style, style, style, hint)
         }
         (None, false) => {
             let faint = Style::new().fg(theme::faint());
@@ -437,7 +440,8 @@ pub fn case_icon(buf: &mut Buffer, area: Rect, action: CaseAction, lit: bool) {
     icon(buf, area, action.icon(), action.color(), theme::bg(), lit);
 }
 
-/// The ground of what is under the pointer: a soft neutral grey.
+/// The ground of a line or a list entry under the pointer, and of selected
+/// text: a soft neutral grey. Buttons fill solid instead, see [`button_at`].
 pub fn hover() -> Color {
     let p = theme::p();
     theme::blend(p.surface, p.text, 0.16)

@@ -5047,3 +5047,89 @@ fn console_icons_say_their_name_and_press_their_key() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A button without a colour of its own is quiet at rest, and under the
+/// pointer all of it, brackets included, is dark on solid grey.
+#[test]
+fn a_quiet_button_fills_solid_under_the_pointer() {
+    use ratatui::style::Color;
+
+    let root = temp_root("quiet_button");
+    let fs_ops = FsOps::with_root(root.clone());
+    let work = root.join("problems");
+    std::fs::create_dir_all(&work).unwrap();
+    let away = Position::new(0, 3);
+    let contrast = |a: Color, b: Color| {
+        let rgb = |color| match color {
+            Color::Rgb(r, g, b) => theme::Rgb(r, g, b),
+            other => panic!("{other:?} is not RGB"),
+        };
+        theme::contrast(rgb(a), rgb(b))
+    };
+
+    for name in theme::ThemeName::ALL {
+        // The button, what opens it, and the letters of its key.
+        for (button, open, key_letters) in [
+            ("[Cancel esc]", KeyCode::Char('s'), 8..11),
+            ("[close esc]", KeyCode::Char('?'), 7..10),
+            ("[Esc to save]", KeyCode::Char('e'), 1..4),
+        ] {
+            let mut helper = judged_helper(work.clone(), &fs_ops);
+            theme::set(name);
+            match open {
+                KeyCode::Char('?') => helper.show_help = true,
+                code => drop(helper.handle_event(key(code))),
+            }
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            let mut cells = |helper: &mut Helper, pointer: Option<u16>| {
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                let second = find(&terminal, button);
+                let start = second.x - 1;
+                let at = pointer.map_or(away, |x| Position::new(start + x, second.y));
+                helper.handle_event(mouse(MouseEventKind::Moved, at));
+                terminal.draw(|f| helper.draw(f)).unwrap();
+                assert_eq!(find(&terminal, button), second, "it stays put");
+                let buffer = terminal.backend().buffer();
+                // With the cell on each side.
+                let row = start - 1..=start + button.len() as u16;
+                row.map(|x| buffer[(x, second.y)].clone())
+                    .collect::<Vec<_>>()
+            };
+
+            let resting = cells(&mut helper, None);
+            let last = button.len();
+            for (x, cell) in resting[1..=last].iter().enumerate() {
+                let what = format!("{name:?} {button} cell {x}");
+                assert_eq!(cell.bg, theme::surface(), "{what}");
+                let marked = button.starts_with("[Esc") && key_letters.contains(&x);
+                let quiet = [theme::muted(), theme::faint()].contains(&cell.fg);
+                assert!(quiet || marked && cell.fg == theme::accent(), "{what}");
+            }
+
+            // On either bracket or in the middle: always the whole button.
+            for pointer in [0, last / 2, last - 1] {
+                let lit = cells(&mut helper, Some(pointer as u16));
+                assert_eq!(lit[0], resting[0], "nothing beside it changes");
+                assert_eq!(lit[last + 1], resting[last + 1]);
+                for (x, cell) in lit[1..=last].iter().enumerate() {
+                    let what = format!("{name:?} {button} cell {x}");
+                    assert_eq!(cell.symbol(), resting[x + 1].symbol(), "{what}");
+                    assert_eq!(cell.bg, theme::muted(), "{what}");
+                    assert!(cell.modifier.contains(Modifier::BOLD), "{what}");
+                    assert!(contrast(cell.fg, cell.bg) >= 4.5, "{what}");
+                    assert!(contrast(cell.bg, theme::surface()) >= 4.5, "{what}");
+                    // Only a key after the label is a little weaker.
+                    let hint = !button.starts_with("[Esc") && key_letters.contains(&x);
+                    if hint {
+                        assert_ne!(cell.fg, theme::bg(), "{what}");
+                    } else if cell.symbol() != " " {
+                        assert_eq!(cell.fg, theme::bg(), "{what}");
+                    }
+                }
+            }
+            assert_eq!(cells(&mut helper, None), resting, "after it left");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}

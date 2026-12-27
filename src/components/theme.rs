@@ -399,6 +399,26 @@ fn nearest_256(Rgb(r, g, b): Rgb) -> u8 {
 }
 
 #[cfg(test)]
+fn luminance(Rgb(r, g, b): Rgb) -> f32 {
+    let channel = |c: u8| {
+        let c = f32::from(c) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+/// The WCAG contrast ratio of two colours, from 1 to 21.
+#[cfg(test)]
+pub fn contrast(a: Rgb, b: Rgb) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -458,21 +478,6 @@ mod tests {
 
     #[test]
     fn every_theme_keeps_its_text_legible() {
-        fn luminance(Rgb(r, g, b): Rgb) -> f32 {
-            let channel = |c: u8| {
-                let c = f32::from(c) / 255.0;
-                if c <= 0.04045 {
-                    c / 12.92
-                } else {
-                    ((c + 0.055) / 1.055).powf(2.4)
-                }
-            };
-            0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
-        }
-        fn contrast(a: Rgb, b: Rgb) -> f32 {
-            let (a, b) = (luminance(a), luminance(b));
-            (a.max(b) + 0.05) / (a.min(b) + 0.05)
-        }
         for theme in ThemeName::ALL {
             let p = theme.palette();
             for (role, colour) in [
