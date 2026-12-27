@@ -3486,7 +3486,7 @@ fn the_footer_names_actions_and_the_help_names_keys() {
         );
         assert_eq!(typing.matches('[').count(), 1, "{typing}");
         assert!(!typing.contains(icons::SUBMIT), "{typing}");
-        assert!(row_text(&terminal, 27).contains("opening Codeforces E"));
+        assert!(row_text(&terminal, 28).contains("opening Codeforces E"));
         click(&mut helper, &terminal, &format!("[{exit}]"));
         assert!(matches!(helper.input_mode, InputMode::Normal));
     }
@@ -3626,7 +3626,7 @@ fn both_layouts_stack_header_body_footer_and_rules() {
             assert!(row_text(&terminal, console_y).contains(icons::HELP));
             let subs = helper.submissions_area;
             assert_eq!(subs.height, 2, "title + 1 submission row: {subs:?}");
-            assert_eq!(subs.bottom() + 1, console_y, "a line between them");
+            assert_eq!(subs.bottom(), console_y, "nothing between them");
             // The cases run right up to the blank row over the title.
             assert_eq!(row_text(&terminal, subs.y - 1).trim(), "", "{screen}");
             assert_eq!(
@@ -3950,7 +3950,7 @@ fn both_layouts_toggle_live_and_handle_too_small() {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     terminal.draw(|f| helper.draw(f)).unwrap();
     assert_eq!(helper.header_area.height, 4);
-    assert_eq!(helper.submissions_area.bottom(), 22);
+    assert_eq!(helper.submissions_area.bottom(), 23);
     assert_eq!(
         helper
             .header_text
@@ -4003,7 +4003,7 @@ fn both_layouts_toggle_live_and_handle_too_small() {
     assert!(helper.config_menu.compact);
     terminal.draw(|f| helper.draw(f)).unwrap();
     assert_eq!(helper.header_area.height, 2);
-    assert_eq!(helper.submissions_area.bottom(), 22);
+    assert_eq!(helper.submissions_area.bottom(), 23);
     assert_eq!(
         helper
             .header_text
@@ -4024,7 +4024,7 @@ fn both_layouts_toggle_live_and_handle_too_small() {
     assert!(!helper.config_menu.compact);
     terminal.draw(|f| helper.draw(f)).unwrap();
     assert_eq!(helper.header_area.height, 4);
-    assert_eq!(helper.submissions_area.bottom(), 22);
+    assert_eq!(helper.submissions_area.bottom(), 23);
     helper.handle_event(key(KeyCode::Esc));
 
     // 2. Too-small screen names the right minimum just below each layout's floor.
@@ -4315,12 +4315,14 @@ fn case_icons_act_on_their_own_case() {
             let at = icon_of(&helper, 1, action);
             helper.handle_event(mouse(MouseEventKind::Moved, Position::new(0, height - 1)));
             draw!();
-            let buffer = terminal.backend().buffer();
+            let resting = terminal.backend().buffer().clone();
             for (x, symbol) in (at.x - 1..).zip([" ", action.icon(), " "]) {
-                let cell = &buffer[(x, at.y)];
+                let cell = &resting[(x, at.y)];
                 assert_eq!(cell.symbol(), symbol);
                 assert_eq!((cell.fg, cell.bg), (colour, theme::bg()));
             }
+            let bar = Position::new(at.x - 2, at.y);
+            assert_eq!(resting[bar].symbol(), " ");
             helper.handle_event(mouse(MouseEventKind::Moved, Position::new(at.x + 1, at.y)));
             draw!();
             let buffer = terminal.backend().buffer();
@@ -4337,6 +4339,21 @@ fn case_icons_act_on_their_own_case() {
                 let press = crate::components::ui::press_at(Position::new(x, at.y));
                 assert_eq!(press == Some(Press::Case(1, action)), on);
             }
+            // A thin bar before the box, in the cell that is blank at rest.
+            let cell = &buffer[bar];
+            assert_eq!(cell.symbol(), "▕");
+            assert_eq!((cell.fg, cell.bg), (colour, theme::bg()));
+
+            // The bar's cell lights nothing, and a click there does nothing.
+            helper.handle_event(mouse(MouseEventKind::Moved, bar));
+            draw!();
+            let buffer = terminal.backend().buffer();
+            for x in at.x - 3..=at.x + 2 {
+                assert_eq!(buffer[(x, at.y)], resting[(x, at.y)], "{x}");
+            }
+            assert!(press_and_release(&mut helper, bar, bar).is_none());
+            assert!(!helper.running && helper.input_mode == InputMode::Normal);
+            assert_eq!(folds(&helper), folded);
         }
         assert_eq!(run.x, 8, "a blank cell after the number");
         assert!(row_text(&terminal, run.y).contains(&format!(" 02  {} ", Run.icon())));
@@ -4650,8 +4667,6 @@ fn a_single_case_run_never_counts_as_all_passed() {
 /// `ZCH_DUMP=1 cargo test the_action_row -- --nocapture` prints every screen.
 #[test]
 fn the_action_row_sits_above_the_console() {
-    use view::Gap;
-
     let root = temp_root("action_row");
     let fs_ops = FsOps::with_root(root.clone());
     let work = root.join("problems");
@@ -4680,13 +4695,9 @@ fn the_action_row_sits_above_the_console() {
             (73, min_height),
             (min_width, min_height),
         ] {
-            for (count, gap) in [0, 1, 6]
-                .into_iter()
-                .flat_map(|count| [Gap::Line, Gap::Empty, Gap::None].map(|gap| (count, gap)))
-            {
-                let what = format!("compact={compact} {width}x{height} {gap:?}, {count} submitted");
+            for count in [0, 1, 6] {
+                let what = format!("compact={compact} {width}x{height}, {count} submitted");
                 let mut helper = judged_helper(work.clone(), &fs_ops);
-                helper.gap = gap;
                 helper.config_menu.compact = compact;
                 helper.submissions = names[names.len() - count..]
                     .iter()
@@ -4715,10 +4726,9 @@ fn the_action_row_sits_above_the_console() {
 
                 let console_y = height - 1;
                 let rows = count.min(4) as u16;
-                let gap_rows = u16::from(gap != Gap::None);
                 let top = match rows {
                     0 => console_y,
-                    _ => console_y - gap_rows - rows - 1,
+                    _ => console_y - rows - 1,
                 };
                 let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
                 let mut check = |helper: &mut Helper, mode: &str, end: &str| {
@@ -4773,15 +4783,7 @@ fn the_action_row_sits_above_the_console() {
                             }
                         }
                         let above = row_text(&terminal, console_y - 1);
-                        let line = "─".repeat(width as usize - 4);
-                        match gap {
-                            Gap::Line => {
-                                assert_eq!(above, format!("  {line}  "), "{screen}");
-                                assert_eq!(buffer[(2, console_y - 1)].fg, theme::border());
-                            }
-                            Gap::Empty => assert_eq!(above.trim(), "", "{screen}"),
-                            Gap::None => assert!(above.starts_with("  ") && above.contains('_')),
-                        }
+                        assert!(above.starts_with("  ") && above.contains('_'), "{screen}");
                     }
                     assert_eq!(!helper.submissions_scrollbar_area.is_empty(), count > 4);
 
@@ -4883,6 +4885,8 @@ fn console_icons_say_their_name_and_press_their_key() {
                 assert!(resting.contains("! something"), "{resting}");
                 let at = console_icon(&terminal, icon);
                 let buffer = terminal.backend().buffer();
+                let bar = Position::new(at.x - 2, at.y);
+                assert_eq!(buffer[bar].symbol(), " ");
                 assert_eq!(buffer[(at.x + 2, at.y)].symbol(), " ");
                 for (x, symbol) in (at.x - 1..).zip([" ", icon, " "]) {
                     let drawn = &buffer[(x, at.y)];
@@ -4904,6 +4908,9 @@ fn console_icons_say_their_name_and_press_their_key() {
                 for (x, symbol) in (at.x - 1..).zip(["▎", icon, " ", " "]) {
                     assert_eq!(buffer[(x, at.y)].symbol(), symbol);
                 }
+                // A thin bar before the box, in the cell that is blank at rest.
+                assert_eq!(buffer[bar].symbol(), "▕");
+                assert_eq!((buffer[bar].fg, buffer[bar].bg), (colour, theme::surface()));
                 // A quarter of the console's ground is left in the first cell.
                 assert_eq!(buffer[(at.x - 1, at.y)].fg, theme::surface());
                 assert_eq!(buffer[at].fg, theme::bg());
@@ -4916,6 +4923,17 @@ fn console_icons_say_their_name_and_press_their_key() {
 
                 helper.handle_event(mouse(MouseEventKind::Moved, away));
                 assert_eq!(draw!(helper), resting, "the message is back");
+                // The bar's cell lights nothing, and a click there does nothing.
+                let (mode, running) = (helper.input_mode, helper.running);
+                helper.handle_event(mouse(MouseEventKind::Moved, bar));
+                assert_eq!(draw!(helper), resting);
+                let left = MouseButton::Left;
+                for kind in [MouseEventKind::Down(left), MouseEventKind::Up(left)] {
+                    assert!(helper.handle_event(mouse(kind, bar)).is_none());
+                }
+                assert_eq!((helper.input_mode, helper.running), (mode, running));
+                assert!(!helper.show_help);
+                assert_eq!(draw!(helper), resting);
                 assert_eq!(helper.status.log().len(), logged);
                 assert_eq!(helper.status.text(), Some(warning));
 
@@ -4944,6 +4962,15 @@ fn console_icons_say_their_name_and_press_their_key() {
             helper.handle_event(key(KeyCode::Char(open)));
             let console = draw!(helper);
             assert!(console.contains(icons::HELP), "{open}: {console}");
+            // Its bar has a cell of its own after words such as `[Esc to save]`.
+            let at = console_icon(&terminal, icons::HELP);
+            helper.handle_event(mouse(MouseEventKind::Moved, at));
+            let lit = draw!(helper);
+            let help = format!("▕▎{} ", icons::HELP);
+            assert!(lit.contains(&help), "{open}: {lit}");
+            assert!(console.contains(&format!("  {} ", icons::HELP)));
+            let words = |row: &str| row.matches(']').count();
+            assert_eq!(words(&lit), words(&console), "{open}: {lit}");
             for icon in [icons::RUN_ALL, icons::SUBMIT, icons::ADD] {
                 assert!(!console.contains(icon), "{open}: {console}");
             }

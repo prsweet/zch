@@ -14,11 +14,11 @@ use std::time::Instant;
 
 use ratatui::{
     crossterm::event::{MouseButton, MouseEvent, MouseEventKind},
-    layout::Rect,
+    layout::{Position, Rect},
 };
 use ratatui_textarea::TextArea;
 
-use crate::components::{VisualState, motion, theme};
+use crate::components::{VisualState, motion, theme, ui};
 
 mod diff;
 mod draw;
@@ -302,6 +302,12 @@ impl TestCase {
     }
 
     pub fn handle_mouse(&mut self, mouse: &MouseEvent) -> bool {
+        // The blank cell before an icon does nothing: a click there missed it.
+        let position = Position::new(mouse.column, mouse.row);
+        let mut icons = self.icon_areas.iter().filter(|area| !area.is_empty());
+        if icons.any(|area| ui::icon_bar(*area).contains(position)) {
+            return false;
+        }
         if let MouseEventKind::Down(MouseButton::Left) = mouse.kind
             && self.collapse_toggle_area.check_hover(mouse)
         {
