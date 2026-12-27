@@ -9,7 +9,7 @@ readme = "README.md"
 license = "MIT"
 keywords = ["codeforces", "competitive-coding", "tui", "zed", "cli"]
 categories = ["command-line-utilities", "development-tools"]
-exclude = ["/graphify-out", "/.github", "/.claude", "CLAUDE.md", "plans.md", "/docs/*.gif", "/docs/*.png"]
+exclude = ["/graphify-out", "/.github", "/.claude", "CLAUDE.md", "plans.md", "/docs/*.gif", "/docs/*.png", "/docs/demo.tape", "/docs/demo.sh"]
 
 [dependencies]
 base64 = "0.22"

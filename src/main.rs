@@ -331,7 +331,8 @@ mod tests {
         let config = config_with(&script.display().to_string());
         open_in_editor(&config, Path::new("/tmp/A.cpp")).unwrap();
         for _ in 0..100 {
-            if record.exists() {
+            // The shell creates the file before `echo` fills it.
+            if fs::read_to_string(&record).is_ok_and(|text| text.ends_with('\n')) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(20));

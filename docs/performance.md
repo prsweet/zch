@@ -2,7 +2,7 @@
 
 Back to the [README](../README.md).
 
-![zch after a two-case run: one accepted, one wrong answer](sample.png)
+![zch after a three-case run: two accepted, one wrong answer with the differing digits marked](sample.png)
 
 zch caches compiled binaries, so a run with unchanged code skips compiling entirely. These tips speed up what is left on macOS.
 
